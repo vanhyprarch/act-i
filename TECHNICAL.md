@@ -92,6 +92,7 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `install/build-repo` | offline repository: `packages*.txt` + deps at the versions installed here |
 | `install/build-iso` | installer ISO (archiso releng + Act I + offline repo), Ventoy-friendly |
 | `bin/act1-update`, `tools/act1-release` | Settings → Update: check, install and roll back releases; make a release from this machine |
+| `website/` | the home page of vanhyprarch.it/acti (static; see `website/README.md`) |
 | `assets/readme/` | banner and screenshots of the README (WebP, 1600×900) |
 | `tools/act1-publish` | publishes this repository on GitHub as one summary commit per publication (branch `public`, without the private notes `docs/` and `CLAUDE.md`; privacy check first) |
 | `install/act1-initramfs-combine` | used by build-iso: one live initramfs with the modules of both kernels, so Ventoy's normal mode boots every entry |
