@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="Act I — a living-room OS for your home theater">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#151925"/><stop offset="1" stop-color="#050608"/></linearGradient></defs>
+<rect width="1280" height="360" rx="28" fill="url(#bg)"/>
+<svg x="96" y="70" width="370" height="220" viewBox="12 12 296 176">
+<defs><clipPath id="interior-clip" clipPathUnits="userSpaceOnUse"><rect x="21" y="23" width="278" height="165"/></clipPath><clipPath id="drape-clip" clipPathUnits="userSpaceOnUse"><path d="M12 12H82C79 65 55 96 34 122Q32 125 32 129C32 146 47 171 48 188H12Z"/></clipPath></defs>
+<g clip-path="url(#interior-clip)">
+<rect x="12" y="12" width="296" height="176" fill="#FFF1D8"/>
+<g id="curtain-left"><g clip-path="url(#drape-clip)"><rect x="12" y="12" width="80" height="176" fill="#A51D24"/><path fill="#550C12" d="M12 12H35C37 52 30 93 21 122H90V132H21C23 146 26 167 29 188H12Z"/></g></g>
+<g id="curtain-right" transform="translate(320 0) scale(-1 1)"><g clip-path="url(#drape-clip)"><rect x="12" y="12" width="80" height="176" fill="#A51D24"/><path fill="#550C12" d="M12 12H35C37 52 30 93 21 122H90V132H21C23 146 26 167 29 188H12Z"/></g></g>
+<path id="valance" fill="#550C12" d="M12 12H308V27Q259 52 209 29Q160 53 111 29Q61 52 12 27Z"/>
+<g id="armchair" transform="translate(160 188) scale(1.3 1.36) translate(0 -188)"><path fill="#550C12" d="M-60 188L-62 170Q-62 159 -51 158L-46 157L-43 143Q-41 132 -27 130Q0 127 27 130Q41 132 43 143L46 157L51 158Q62 159 62 170L60 188Z"/><path fill="#A51D24" d="M-37 188L-40 145Q-41 136 -28 134Q0 131 28 134Q41 136 40 145L37 188Z"/></g>
+</g>
+<path id="frame" fill="#550C12" fill-rule="evenodd" d="M20 12H300A8 8 0 0 1 308 20V180A8 8 0 0 1 300 188H20A8 8 0 0 1 12 180V20A8 8 0 0 1 20 12Z M22 24H298V188H22Z"/>
+</svg>
+<g font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+<text x="530" y="178" font-size="112" font-weight="300" fill="#f2f2f2">Act I</text>
+<text x="534" y="240" font-size="32" fill="#b7bdc8">A living-room OS for your home theater</text>
+<text x="534" y="288" font-size="24" fill="#6f7889">Jellyfin · Plex · Moonlight · YouTube · Flathub apps</text>
+</g>
+</svg>

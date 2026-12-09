@@ -1,203 +1,122 @@
-# Act I
+<h1 align="center">
+  <img src="assets/readme/banner.svg" alt="Act I — a living-room OS for your home theater" width="960">
+</h1>
 
-**An Arch-based appliance OS for TVs: media servers, game streaming and Flathub apps behind
-one remote-friendly menu.**
+<p align="center">
+  <strong>Alpha 2026.12</strong> · x86_64 · GPL-2.0-only
+</p>
 
-Act I turns a small PC connected to a TV into a living-room box. It boots straight into a
-full-screen menu that works with a simple remote / air mouse, a keyboard or a game controller:
+<p align="center">
+  <a href="https://vanhyprarch.it/acti/">Website</a> ·
+  <a href="#install">Install</a> ·
+  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-alpha">Release notes</a> ·
+  <a href="TECHNICAL.md">Technical overview</a>
+</p>
 
-- **Jellyfin** and **Plex**: Kodi with JellyCon and PlexMod, with automatic resolution and
-  frame-rate switching (23.976 Hz films stay 23.976 Hz), HDR10 passthrough and bitstream audio
-  (Dolby Digital Plus, TrueHD, DTS-HD) to the TV or amplifier.
-- **Moonlight**: game streaming from a PC (Sunshine), up to 4K 120 Hz HDR on HDMI 2.1 (VRR with
-  the experimental kernel).
-- **YouTube** (VacuumTube) and any app added from **Flathub**.
-- **Settings** for everything a TV box needs: Bluetooth controllers, video mode and HDMI colour
-  format, audio output and channels, volume control (optionally the TV's own volume with the
-  volume keys), network, keyboard, time zone, an experimental kernel, and the playback options
-  of Jellyfin and Plex.
+Act I turns a small PC next to your TV into the heart of your home theater. It starts
+straight into one full-screen menu and puts your **Jellyfin** and
+**Plex** libraries, **game streaming** from your PC, **YouTube** and any app from **Flathub**
+behind it, all driven by a simple remote, a keyboard or a game controller — and a mouse, for
+the apps that want one.
 
-Status: **alpha**. Tested on an Acemagician T8 Plus (Intel N100) with an LG OLED TV, and on a
-Minisforum UM870 (AMD Radeon 780M, HDMI 2.1) with a Samsung QLED TV and a Sonos soundbar.
-Any x86-64 PC with an Intel or AMD GPU and UEFI should work.
+It is made for people who care about picture and sound: films play at their **native frame
+rate** (23.976 Hz stays 23.976 Hz), **HDR10** goes straight to the TV, and **lossless audio**
+(Dolby TrueHD and DTS-HD, Atmos included) reaches your receiver or soundbar untouched. An optional
+experimental kernel from [CachyOS](https://cachyos.org) adds 4K 120 Hz HDR with variable refresh
+rate (VRR) on AMD graphics with an HDMI 2.1 port.
 
-**Install**: download the ISO (links with each release), put it on a Ventoy stick or write it
-to a USB stick, boot it (UEFI, Secure Boot off) and choose **Try Act I** (runs from the stick,
-nothing is written) or **Install Act I** (erases the disk you choose; everything comes from
-the stick, no network needed). Details below.
+One ISO does both: try Act I **live** from a USB stick, without touching your disk, or
+**install** it.
 
-**License**: the Act I code in this repository is licensed under the
-[GNU General Public License v2.0 only](LICENSE). Components made by others keep their own
-licenses: see [THIRD-PARTY.md](THIRD-PARTY.md).
+## In pictures
 
-## Architecture
+<p align="center">
+  <a href="assets/readme/home.webp"><img src="assets/readme/home.webp" alt="The Act I Home screen: Jellyfin, Plex, YouTube, Moonlight and Steam in the first row, apps added from Flathub below" width="960"></a>
+  <br>
+  <sub>The Home screen: the media servers and game streaming first, your Flathub apps below.</sub>
+</p>
 
-```
-tty1 autologin ─▶ ~/.bash_profile ─▶ bin/act1-session (loop)
-                                       │
-       ┌───────────────────────────────┼───────────────────────────────┐
-       ▼                               ▼                               ▼
-  Menu: Hyprland + Quickshell     Kodi on bare KMS (GBM)        Moonlight on bare KMS
-  (home / Settings)               kodi-gles, ALSA passthrough   EGLFS UI + DRM renderer
-       │  act1-ctl kodi [jellyfin|plex]|moonlight ─▶ Hyprland exits ─▶ app runs ─▶ back to the menu
-```
+<table>
+  <tr>
+    <th align="center">Getting around</th>
+    <th align="center">Multimedia Servers</th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="assets/readme/info.webp"><img src="assets/readme/info.webp" alt="The Info page: how to move, close an app and pair controllers" width="100%"></a></td>
+    <td width="50%"><a href="assets/readme/media.webp"><img src="assets/readme/media.webp" alt="Multimedia Servers: frame rate and resolution matching, passthrough, languages and subtitles for Jellyfin and Plex" width="100%"></a></td>
+  </tr>
+  <tr>
+    <th align="center">Device Settings</th>
+    <th align="center">Audio</th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="assets/readme/device.webp"><img src="assets/readme/device.webp" alt="Device Settings: Bluetooth, video, audio, network, keyboard, time and the experimental kernel" width="100%"></a></td>
+    <td width="50%"><a href="assets/readme/audio.webp"><img src="assets/readme/audio.webp" alt="Audio: the output, its channels read from the TV or receiver, and volume control" width="100%"></a></td>
+  </tr>
+</table>
 
-**Kodi apps.** One `kodi-gles`, one data folder per menu entry (`KODI_DATA`, see
-`kodi_app` in `bin/act1-session`): Jellyfin = `~/.kodi-jellyfin`, Plex = `~/.kodi-plex`. An app
-entry (`ACT1_KODI_LAUNCH`, e.g. `script.plexmod`) runs with `skin.act1` — Estuary with
-a black home screen (`tools/kodi-act1-skin`), no splash — and `service.act1` opens the
-app at start and quits Kodi when the user leaves it.
+## Made for the home theater
 
-Kodi and Moonlight each own the display (DRM master) while they run; there is no
-compositor in between (zero-copy, HDR metadata set directly, no explicit-sync issues).
+| | What you get |
+| :--- | :--- |
+| **Films** | Jellyfin and Plex in Kodi, with the TV switched to each film's frame rate and resolution, HDR10 passed through, 10-bit colour, audio and subtitle languages chosen for you. |
+| **Sound** | Dolby Digital Plus, TrueHD and DTS-HD sent as they are to your receiver or soundbar (bitstream). Channels and formats are read from what your TV or receiver declares. The system volume can stay at 100% so the amplifier is in charge — or, on recent LG TVs, the volume keys can drive the TV's own volume. |
+| **Games** | Moonlight streaming from your gaming PC up to 4K 120 Hz with HDR on HDMI 2.1, VRR with the experimental kernel, Bluetooth controllers with motion controls. |
+| **Apps** | YouTube in its TV interface, and any app from Flathub, shown full screen. |
+| **Picture** | Resolution, frame rate and HDMI colour format for the menu and apps, tried safely: if the TV shows nothing, the previous setting comes back by itself. |
+| **Control** | A simple USB or Bluetooth remote, an air mouse, a keyboard or a game controller. (HDMI-CEC, the TV's own remote, needs extra hardware and is not supported.) |
+| **Updates** | About every three months, installed when you choose, from Settings → Update. The version before each update stays one click away in the boot menu. |
 
-Before the menu, Kodi or Moonlight starts, `act1-video session` installs a runtime EDID
-override (`act1-edid`) that steers the HDMI colour format: by default the best that fits
-each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel outputs
-4K50/60 as **YCbCr 4:2:0 10-bit** instead of RGB 8-bit. Settings → Device Settings → Video.
+## How it's built
 
-## Layout
+- **Arch Linux, frozen at a tested state.** Act I uses Arch's own packages, but not its daily
+  stream of updates: each release is one set of package versions tested together, and an update
+  moves the whole system to the next tested set at once.
+- **A light menu.** The menu is a [Quickshell](https://quickshell.org) interface on
+  [Hyprland](https://hyprland.org); YouTube and Flathub apps open inside it.
+- **Players straight on the screen.** Jellyfin, Plex (both in Kodi) and Moonlight do not run
+  inside Hyprland: when you open one, the menu steps aside and the player drives the display
+  directly. With nothing in between, even a low-power PC plays 4K HDR smoothly, with hardware
+  video decoding.
+- **Tested at length** on an Intel N100 mini PC and on an AMD Ryzen 7 8745H mini PC (Radeon
+  780M), with LG and Samsung TVs.
 
-| Path | What |
-|---|---|
-| `bin/act1-session` | session loop: menu ⇄ Kodi ⇄ Moonlight; display/audio handover, Kodi shutdown watchdog, logs |
-| `bin/act1-ctl` | called by the menu: `kodi [jellyfin\|plex]`, `moonlight`, `shell`, `poweroff`, `reboot` |
-| `bin/act1-gaming` | Moonlight tile: hands the display to act1-session (Moonlight on KMS) |
-| `bin/act1-moonlight` | Moonlight launcher on KMS (UI scale, VRR, audio channels, logs) |
-| `bin/act1-video` | Settings → Device Settings → Video: modes and formats of the TV, try-and-revert changes, profile before each start (`session menu\|media`) |
-| `bin/act1-edid` | (root) the TV's own EDID (from the cable while overridden), install an EDID profile (`auto`/`y420`/`rgb10`/`rgb8`/`off`), bits per colour now |
-| `bin/act1-keymap`, `act1-keymap-sync` | follow the system keyboard (localectl) in Hyprland and Kodi |
-| `bin/act1-bt-agent` | BlueZ agent (NoInputNoOutput, auto-accept) for pairing from the menu |
-| `bin/act1-pad` | controllers drive the menu (D-pad/left stick = arrows, bottom = Enter, right = Esc, uinput, only while the menu has the focus); Home held 2 s closes an app. `--kodi` (started by act1-session next to Kodi): any controller drives Jellyfin/Plex with arrows, bottom = Enter (select), right = Esc (back); other buttons do nothing |
-| `bin/act1-keyboard` | Settings → Device Settings → Keyboard: the system keyboard layout (localectl; act1-keymap.path carries it to Hyprland/Kodi) |
-| `bin/act1-bt-iface` | Settings → Bluetooth → Bluetooth Interfaces: list USB Bluetooth adapters (also turned-off ones), turn one on/off now and at boot (USB de-authorize + udev rule) |
-| `bin/act1-bt-power` | Settings → Bluetooth → Bluetooth Power Saving: on (Linux default) or off (adapters refuse devices' sniff mode: for devices that drop a few seconds after connecting); kept in `/etc/act1/bluetooth.conf`, re-applied by `act1-bt-power.service` whenever an adapter comes on |
-| `bin/act1-bt-connect` | after pairing, connects the pad's HID channels on the link still up (no 8 s reconnect) |
-| `~/.cache/act1/menu-background.png` | dithered menu background for this screen (made by `tools/act1-menu-background`, not in git) |
-| `~/.config/act1/settings.conf` | settings chosen in the menu (not in git), e.g. `AUDIO_CHANNELS`, `MEDIA_*` |
-| `config/act1/act1.conf` | Act I settings (`MOONLIGHT_UI_SCALE`, `MOONLIGHT_VRR`) |
-| `config/hypr/hyprland.lua` | Hyprland (menu host) |
-| `config/quickshell/act1/` | menu: Home = Apple TV-style grid of app tiles (Jellyfin, Plex, YouTube, Moonlight, added apps, Add App; 5 columns, logos in `logos/`, + settings / power), Settings → Apps (reorder / hide pre-installed / remove / update added apps, App Optional HDR), Device Settings (Bluetooth controllers, Video, Audio output, Network, System Time, Experimental Kernel), Multimedia Servers |
-| `config/systemd/user/` | bt agent, keymap watcher, TV volume keys |
-| `config/systemd/system/act1-hdmi-hbr.service` | root service running a copy of `bin/act1-hdmi-hbr` from `/usr/local/lib/act1/` |
-| `config/systemd/system/act1-bt-power.service` | root service running a copy of `bin/act1-bt-power watch` from `/usr/local/lib/act1/` |
-| `config/udev/` | controller hidraw/IMU access (gyro), uinput for act1-pad |
-| `config/wireplumber/` | prefer HDMI audio over the internal USB jack |
-| `config/limits/` | thread priority for group `audio` (Moonlight, PipeWire) |
-| `config/pacman/README.md` | pinned packages and how to update them |
-| `kodi/service.act1/` | Kodi add-on: app mode (open the app, quit Kodi when it closes); data and navigation of the Jellyfin home (`jellyfin_home.py`) |
-| `kodi/skins/` | Act I Kodi skins (overrides of Estuary): `skin.act1` (Plex, black home), `skin.act1.jellyfin` (Jellyfin home) |
-| `kodi/keymaps/act1.xml` | Esc = Back on the home screen |
-| `tools/kodi-act1-addon` | link + enable service.act1 (and `skin.act1`) (run before every Kodi start) |
-| `tools/kodi-act1-skin` | build an Act I skin (`kodi/skins/<id>` over Estuary symlinks) in `$KODI_DATA`, splash off |
-| `install/act1-boot-splash` | boot without text: Plymouth theme `config/plymouth/act1` (logo `branding/act-i-logo.svg` + "Act I" on the menu background, images by `tools/act1-splash-images`), quiet kernel, boot menu hidden (hold Space at power on), splash kept until the menu |
-| `tools/act1-menu-background` | menu background gradient dithered at the screen's resolution (no 8-bit banding) |
-| `tools/kodi-settings.py` | Kodi baseline (passthrough, JSON-RPC, no add-on updates); `--set id=value`; `--audio pcm`; `--full-volume` |
-| `tools/kodi-install-addon` | install an add-on (+ optional third-party repository zip) into the running Kodi |
-| `tools/kodi-install-jellycon` | install JellyCon from the official Jellyfin repo |
-| `tools/kodi-playtest` | play a file via JSON-RPC and report HDMI mode / HDR infoframe |
-| `tools/act1-edid.py` | EDID analysis (modes, HDMI limits, which formats fit) and the profile builder used by `act1-edid` / `act1-video` |
-| `tools/act1-ddc-edid.py` | read the TV's EDID over DDC (I2C 0x50), used while an override hides it |
-| `tools/sdl-gyro-test.py` | check controller gyro/accel through SDL3 |
-| `tools/act1-monitor.py`, `act1-monitor-report.py` | resource sampling (CPU/GPU/RAM/temp/net) |
-| `tools/setup-moonlight` | install Moonlight (official Arch package) |
-| `bin/act1-audio` | the one audio output of Act I (Settings → Audio): HDMI (capabilities from the ELD), S/PDIF (Dolby Digital / DTS set in the menu), analog / USB (PCM); channel setting; applied to PipeWire, Moonlight and Kodi (device, channels, passthrough); Volume Control: system volume, Keep System / Kodi Volume at 100% |
-| `bin/act1-tv-volume` | Settings → Audio → Control TV Volume with Volume Keys: service (`act1-tv-volume.service`) sending the volume / mute keys of any keyboard or remote to an LG webOS TV over the network (`pkg/python-bscpylgtv`); TV address + pairing from the menu, pairing keys in `~/.config/act1/lgtv-keys.json` |
-| `bin/act1-hdmi-hbr` | keeps Intel HDMI audio in HBR mode while TrueHD / DTS-HD plays (i915 drops it on the HDR modeset after audio start) |
-| `bin/act1-time` | Settings → System Time: time zones by region, current zone / NTP state, set the zone (timedated) |
-| `bin/act1-kernel` | Settings → Experimental Kernel: boot entry for CachyOS `linux-cachyos-rc` (copy of the standard entry) and which kernel starts next (loader.conf `default`) |
-| `bin/act1-youtube` | YouTube tile: VacuumTube (Flathub `rocks.shy.VacuumTube`, YouTube's TV interface) fullscreen in the menu's Hyprland; sets a few of its settings at every start |
-| `bin/act1-setting` | get / set one menu setting in `~/.config/act1/settings.conf` |
-| `bin/act1-apps` | apps: home grid (pre-installed shown/hidden + apps added from Flathub, tile colours from the icon), Flathub suggestions/search, install / remove / update (system-wide), launch fullscreen |
-| `bin/act1-close-app` | close the app on screen (Esc held 2 s, Hyprland timer) — close, then kill after 3 s |
-| `bin/act1-network` | Settings → Network: interfaces, SSH server on/off (`ssh status|on|off`), Wi-Fi (networks, join with password on stdin through NetworkManager's D-Bus, forget, on/off) and IPv4 (DHCP / manual) through NetworkManager; restores the previous settings if the gateway doesn't answer after a change |
-| `bin/act1-hdr-auto` | on/off Hyprland's automatic HDR switch (off by default; on only while an app whose Settings → App HDR switch is on runs; repairs a colour space stuck at BT2020) |
-| `bin/act1-media` | Settings → Multimedia Servers (frame rate/resolution matching, delay, passthrough, streaming quality, direct play HEVC/AV1, GPU decoders via VA-API), applied at every Kodi start to Kodi and JellyCon/PlexMod |
-| `bin/act1-hw` | hardware detection (GPU driver/vendor, TV connector, 4K, Kodi HDMI audio device) |
-| `install/act1-install` | installer: wipes a disk (2 GiB EFI + btrfs root: subvolumes `@` = / with /home, `@log`, `@pkg`; zstd), installs Arch + Act I from the offline repo |
-| `install/build-repo` | offline repository: `packages*.txt` + deps at the versions installed here |
-| `install/build-iso` | installer ISO (archiso releng + Act I + offline repo), Ventoy-friendly |
-| `bin/act1-update`, `tools/act1-release` | Settings → Update: check, install and roll back releases; make a release from this machine |
-| `tools/act1-publish` | publishes this repository on GitHub as one summary commit per publication (branch `public`, without the private notes `docs/` and `CLAUDE.md`; privacy check first) |
-| `install/act1-initramfs-combine` | used by build-iso: one live initramfs with the modules of both kernels, so Ventoy's normal mode boots every entry |
+## Install
 
-## Installed outside the repo (for future packaging)
+The ISO is both a **live system** and an **installer**: try Act I straight from a USB stick,
+without touching your disk, and install it when you are ready.
 
-- Packages: `kodi-gles kodi-addon-inputstream-adaptive kodi-eventclients hyprland quickshell
-  xdg-desktop-portal-hyprland moonlight-qt intel-media-driver vulkan-intel pipewire
-  wireplumber pipewire-pulse pipewire-alsa alsa-utils sof-firmware bluez bluez-utils
-  python-dbus rtkit foot grim wtype noto-fonts inter-font ttf-material-symbols-variable
-  ffmpeg edid-decode(v4l-utils) drm-info intel-gpu-tools lm_sensors unzip`
-- `/etc/sudoers.d/10-<user>-nopasswd`, `/etc/systemd/system/getty@tty1.service.d/autologin.conf`
-- `/usr/local/lib/act1/act1-hdmi-hbr` + `/etc/systemd/system/act1-hdmi-hbr.service` (enabled)
-- `/usr/local/lib/act1/act1-bt-power` + `/etc/systemd/system/act1-bt-power.service` (enabled); `/etc/act1/bluetooth.conf` only when Bluetooth Power Saving is off
-- `/etc/sysctl.d/90-act1-console.conf` (only critical kernel messages on the text console)
-- `/etc/polkit-1/rules.d/50-act1-{timezone,keyboard}.rules` (menu may set the time zone and the keyboard layout)
-- boot splash (`install/act1-boot-splash`): `/usr/share/plymouth/themes/act1`, `/etc/plymouth/plymouthd.conf`, `plymouth` hook in `/etc/mkinitcpio.conf`, `quiet splash …` in the boot entries, `timeout 0` in loader.conf, `plymouth-quit.service.d/act1.conf`, getty `--noissue --skip-login`, `~/.hushlogin`
-- `/etc/udev/rules.d/71-act1-game-controllers.rules`; `80-act1-bluetooth-off.rules` only when a Bluetooth interface was turned off in the menu (bin/act1-bt-iface)
-- `/etc/security/limits.d/90-act1-priority.conf`, `IgnorePkg` line in `/etc/pacman.conf`
-- user groups: `video render input audio`; `bluetooth.service` enabled
-- Flatpak: `org.videolan.VLC` from Flathub (system-wide), used to test XDG portals.
-- symlinks: `~/.config/{hypr,quickshell/act1,act1/act1.conf,systemd/user/act1-*,wireplumber/...}`
-- Kodi: `~/.kodi-jellyfin` = Jellyfin (guisettings via `tools/kodi-settings.py`, JellyCon, JSON-RPC kodi/act1);
-  `~/.kodi-plex` = Plex (PlexMod 1.17.x from the author's "Don't Panic" repository
-  `https://pm4k.eu`, `addons.updatemode=1`, skin.act1, signed in to the user's Plex account)
-- Moonlight: `~/.config/Moonlight Game Streaming Project/Moonlight.conf` (paired host)
+**You need:** a PC with an x86-64 CPU and Intel or AMD graphics, UEFI firmware with Secure
+Boot off, at least 32 GB of storage (the whole disk is used), and a 4K TV, receiver or
+soundbar on HDMI. Act I was developed on an Acemagician T8 Plus (Intel N100) with an LG OLED
+TV, and on a Minisforum UM870 (AMD Radeon 780M, HDMI 2.1) with a Samsung QLED TV and a Sonos
+soundbar.
 
-## Installing on another machine
+1. **Download the ISO**: [act1-2026.12-alpha-x86_64.iso](https://vanhyprarch.it/acti/iso/act1-2026.12-alpha-x86_64.iso)
+   (4.1 GB, [SHA-256](https://vanhyprarch.it/acti/iso/act1-2026.12-alpha-x86_64.iso.sha256)).
+2. Copy it to a [Ventoy](https://www.ventoy.net) stick, or write it to a USB stick.
+3. Boot it and choose **Try Act I** to run it live from the stick, without touching the disk,
+   or **Install Act I** to erase the disk you choose and install. Everything comes from the stick:
+   no network is needed.
+4. After the first start, sign in to Jellyfin or Plex from their tiles and pair Moonlight with
+   your PC.
 
-```sh
-~/act1/install/build-iso            # -> ~/act1-build/act1-YYYY.MM.DD-x86_64.iso (~4.2 GB)
-```
+## Already using Act I?
 
-Copy the ISO to a Ventoy stick (normal or GRUB2 mode) or write it to a USB stick, and boot it (UEFI). Boot menu:
-**Try Act I** (default: Act I runs from the stick on the experimental CachyOS kernel,
-nothing is written to the disks, changes last until power off), **Try Act I (standard
-kernel)**, **Install Act I** (press Enter on the Act I screen and answer: keyboard, disk
-(ERASED, picked by number), hostname, user, password, time zone). Everything comes from the stick, no network:
-packages at the exact versions tested on the reference T8 Plus (Act I's kodi-gles and
-python-bscpylgtv, the CachyOS kernel for Settings → Experimental Kernel, skipped on CPUs without x86-64-v3),
-YouTube (Flatpak VacuumTube + runtimes), JellyCon and PlexMod (enabled before Kodi's first
-start). GPU/CPU-specific packages and kernel options are chosen automatically (AMD:
-`amdgpu.dcfeaturemask=0x402` for HDMI 2.1 on Linux 7.3). After the first boot: sign in to
-Jellyfin / Plex from their tiles, pair Moonlight. Unattended/test installs: see the `ACT1_*`
-variables at the top of `install/act1-install`. Build parts: `build-repo` (packages),
-`build-kodi-addons` (original zips from this box's Kodi download cache, never userdata),
-`build-flatpaks` (a separate Flatpak tree from Flathub), `act1-setup` (system + user set-up,
-shared by the installer and the live system). The ISO carries this repository as one clean commit, and `check-private` stops the build if any of the building box's
-private values (Jellyfin/Plex servers and tokens, Wi-Fi names and passwords, Moonlight PCs,
-SSH keys, `~/.config/act1/private-strings`) is found in what would go in.
+Open **Settings → Update**. With **Automatically Check for Updates** on, Act I checks once a
+week and shows *Update available* on the Home screen; nothing is installed until you choose
+**Update System**. Before every update Act I saves the running system: hold **Space** while
+the PC starts and pick **Act I (previous version)** to go back.
 
-Hardware adaptation at runtime (`bin/act1-hw`): Hyprland output and scale, the HDMI
-colour format (`bin/act1-video`, any Intel/AMD GPU), Kodi's HDMI audio device (re-detected before
-every Kodi start, while the menu still drives the display).
+## Documentation
 
-## Updates
+| Topic | Read more |
+| :--- | :--- |
+| **How Act I is built** | [Technical overview](TECHNICAL.md) — architecture, files, the ISO, updates, logs |
+| **Licenses of the parts made by others** | [Third-party components](THIRD-PARTY.md) |
 
-Settings → Update: **Check for Updates** asks GitHub for the newest release of this
-repository; **Update System** installs it, only when the user chooses (with **Automatically
-Check for Updates** on, a weekly check shows "Update available" on the Home screen). An update
-downloads the release's complete package repository (the same one the ISO carries, one
-`act1-packages.tar`), saves the running system as a btrfs snapshot with a boot entry
-"Act I (previous version)" (hold Space at power on), installs the packages, moves `~/act1` to
-the release tag, runs `install/act1-setup` and the release's migrations, and restarts.
-Details: `bin/act1-update`; releases are made with `tools/act1-release`. Releases are planned
-about every three months, plus urgent fixes.
+## License
 
-## Development machine
-
-A development machine is an Act I box with this repository as its `~/act1`:
-
-1. Install Act I from the latest ISO (Install Act I).
-2. Replace `~/act1` with a clone of the development repository (the public one, or the
-   maintainer's full one) and log in to GitHub: `gh auth login`.
-3. Build Act I's own packages when needed: `pkg/kodi` (`kodi-gles`, about 30 min) and
-   `pkg/python-bscpylgtv` with `makepkg` (see the comment at the top of each `PKGBUILD`).
-   The CachyOS kernel and the Kodi add-on zips of each release are attached to its GitHub
-   release.
-4. `install/build-iso` builds a new ISO from the packages installed on this machine.
-
-## Logs
-
-`~/.local/state/act1/`: `session.log`, `kodi-logs/` (last 10, `-hung` when the
-watchdog killed Kodi), `moonlight-logs/` (last 10), `monitor-*/` measurements.
+The Act I code is licensed under **[GPL-2.0-only](LICENSE)**. Components made by others keep
+their own licenses: see [THIRD-PARTY.md](THIRD-PARTY.md). Jellyfin, Plex, YouTube and Moonlight
+are trademarks of their respective owners.
