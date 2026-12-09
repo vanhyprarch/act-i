@@ -1,0 +1,7 @@
+[Unit]
+Description=Act I: check GitHub for a new release (Settings → Update)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/act1/bin/act1-update check --auto

@@ -1,0 +1,10 @@
+[Unit]
+Description=Act I: weekly check for a new release (Automatically Check for Updates)
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=6h
+
+[Install]
+WantedBy=timers.target

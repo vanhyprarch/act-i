@@ -6,7 +6,7 @@
 pkgname=python-bscpylgtv
 _name=bscpylgtv
 pkgver=0.5.5
-pkgrel=1
+pkgrel=2
 pkgdesc="Library to control webOS based LG TV devices"
 arch=('any')
 url="https://github.com/chros73/bscpylgtv"

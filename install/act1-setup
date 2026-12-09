@@ -46,9 +46,18 @@ mkdir -p "$C/quickshell" "$C/act1" "$C/systemd/user/default.target.wants" \
 ln -sfn "$H/act1/config/hypr" "$C/hypr"
 ln -sfn "$H/act1/config/quickshell/act1" "$C/quickshell/act1"
 ln -sf  "$H/act1/config/act1/act1.conf" "$C/act1/act1.conf"
-for u in act1-bt-agent.service act1-keymap.path act1-keymap.service act1-tv-volume.service; do
+for u in act1-bt-agent.service act1-keymap.path act1-keymap.service act1-tv-volume.service \
+         act1-update-check.service act1-update-check.timer; do
     ln -sf "$H/act1/config/systemd/user/$u" "$C/systemd/user/$u"
 done
+# Settings → Update → Automatically Check for Updates (default on): the weekly timer,
+# unless the user turned it off (this also runs again at every update)
+mkdir -p "$C/systemd/user/timers.target.wants"
+if grep -qx 'UPDATE_AUTO_CHECK=off' "$C/act1/settings.conf" 2>/dev/null; then
+    rm -f "$C/systemd/user/timers.target.wants/act1-update-check.timer"
+else
+    ln -sf "$C/systemd/user/act1-update-check.timer" "$C/systemd/user/timers.target.wants/act1-update-check.timer"
+fi
 for u in act1-bt-agent.service act1-keymap.path act1-tv-volume.service; do
     ln -sf "$C/systemd/user/$u" "$C/systemd/user/default.target.wants/$u"
 done

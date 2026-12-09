@@ -7,10 +7,16 @@ skin.act1, built by tools/kodi-act1-skin). Kodi must be stopped.
 
 Add-ons bundled with Act I (JellyCon, PlexMod and their modules, as the original
 zips; install/build-kodi-addons) are unpacked from $ACT1_KODI_BUNDLE/$KODI_APP
-when missing, and enabled. Before Kodi's first start the add-on database is
+when missing or of another version (an Act I update brings new ones), and enabled. Before Kodi's first start the add-on database is
 created here (kodi/addons33-schema.sql): Kodi itself would register every add-on
 already on disk as disabled (CAddonDatabase::SyncInstalled)."""
-import datetime, glob, os, sqlite3, sys, zipfile
+import datetime, glob, os, re, shutil, sqlite3, sys, zipfile
+
+
+def version_of(addon_xml):
+    """version="..." of the <addon> element."""
+    m = re.search(r'<addon\b[^>]*?\sversion="([^"]+)"', addon_xml, re.S)
+    return m.group(1) if m else None
 
 kodi_data = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
 src = os.path.expanduser("~/act1/kodi/service.act1")
@@ -42,9 +48,22 @@ if os.environ.get("KODI_APP") and os.path.isdir(bundle):
     for z in sorted(glob.glob(os.path.join(bundle, "*.zip"))):
         with zipfile.ZipFile(z) as zf:
             addon_id = zf.namelist()[0].split("/")[0]
-            if not os.path.exists(os.path.join(kodi_data, "addons", addon_id, "addon.xml")):
+            installed = os.path.join(kodi_data, "addons", addon_id)
+            # the bundle has the version tested with this Act I release: an update of
+            # Act I (act1-update) replaces the add-on when the versions differ; the
+            # add-on's settings and data (userdata/addon_data) are not touched
+            want = version_of(zf.read(f"{addon_id}/addon.xml").decode("utf-8", "replace"))
+            try:
+                have = version_of(open(os.path.join(installed, "addon.xml"), encoding="utf-8",
+                                       errors="replace").read())
+            except OSError:
+                have = None
+            if have != want:
+                if have is not None:
+                    shutil.rmtree(installed)
                 zf.extractall(os.path.join(kodi_data, "addons"))
-                print(f"unpacked {addon_id} ({os.path.basename(z)})")
+                print(f"unpacked {addon_id} {want} ({os.path.basename(z)})"
+                      + (f", replacing {have}" if have else ""))
         extra.append(addon_id)
 
 dbdir = os.path.join(kodi_data, "userdata/Database")

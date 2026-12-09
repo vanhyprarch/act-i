@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Act I — updates (Settings → Update). Releases are GitHub releases of the public
+repository; the user decides when to install one (never automatic).
+
+    act1-update status          JSON for the menu: installed / latest version, notes,
+                                last check, the automatic-check switch, progress
+    act1-update check           ask GitHub for the newest release (writes the state)
+    act1-update check --auto    the same from the weekly timer: only if the switch is on
+    act1-update auto [on|off]   Automatically Check for Updates (default on): the switch,
+                                and the weekly user timer act1-update-check.timer
+    act1-update apply           install the newest release (run by the menu): the
+                                release's own act1-update does it, as a system service
+                                (root); the box restarts at the end
+
+A release (tools/act1-release) is a tag of the public repository plus these assets:
+  act1-release.json   version, sha256 of the assets, Flatpak pins
+  act1-packages.tar   the complete package repository of the release (the ISO's)
+  kodi-addons.tar     the Kodi add-on zips shipped with Act I
+
+apply: 1) download everything (nothing changes yet); 2) btrfs snapshot of the running
+system as @prev, with a copy of its kernel on the EFI partition and the boot entry
+"Act I (previous version)" (hold Space at power on to reach it); 3) every package to
+the release's versions, from its own repository only (pinned packages included); 4) ~/act1
+to the release tag, act1-setup, the release's migrations (install/migrations/);
+5) Kodi add-ons and Flatpak apps; 6) restart.
+
+Not on a development machine (~/.config/act1/development-machine exists): there
+~/act1 is the working repository. Log: /var/log/act1-update.log (kept across a rollback).
+"""
+import datetime, glob, hashlib, json, os, pwd, re, shutil, subprocess, sys, tarfile, time
+import urllib.request
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+DEV_MARKER = os.path.join(HOME, ".config/act1/development-machine")
+STATE = os.path.join(HOME, ".local/state/act1/update.json")
+REPO_DIR = os.path.join(HOME, "act1")
+DEFAULT_REPO = "vanhyprarch/act-i"
+PROGRESS = "/run/act1-update/progress.json"
+LOG = "/var/log/act1-update.log"
+CACHE = "/var/cache/act1-update"
+TOP = "/run/act1-update/top"
+PREV = "@prev"
+MIN_FREE_GB = 6
+TIMER = "act1-update-check.timer"
+
+
+# ------------------------------------------------------------------ settings / state
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(key, value):
+    s = read_settings()
+    s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def auto_on():
+    return read_settings().get("UPDATE_AUTO_CHECK", "on") != "off"
+
+
+def repo():
+    """GitHub repository of the releases (UPDATE_REPO in settings.conf: tests only)."""
+    return read_settings().get("UPDATE_REPO", DEFAULT_REPO)
+
+
+def load_state():
+    try:
+        return json.load(open(STATE))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(st, f)
+    os.replace(tmp, STATE)
+
+
+def installed_version():
+    """~/act1/VERSION (each release sets it); boxes installed before the first release
+    have none: version "0", older than any release."""
+    try:
+        return open(os.path.join(REPO_DIR, "VERSION")).read().strip() or "0"
+    except OSError:
+        return "0"
+
+
+def version_key(v):
+    """2026.12-alpha < 2026.12 < 2026.12.1 < 2027.03 (alpha < beta < rc < final)."""
+    m = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?(?:-(alpha|beta|rc)(\d*))?$", v or "")
+    if not m:
+        return (0, 0, 0, 0, 0)
+    rank = {"alpha": 0, "beta": 1, "rc": 2, None: 3}[m.group(4)]
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), rank, int(m.group(5) or 0))
+
+
+# ------------------------------------------------------------------ GitHub
+def http_json(url):
+    req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                               "User-Agent": "act1-update"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def newest_release():
+    """The newest published release (pre-releases such as alphas included)."""
+    for rel in http_json(f"https://api.github.com/repos/{repo()}/releases?per_page=10"):
+        if not rel.get("draft"):
+            return rel
+    return None
+
+
+def check(auto=False):
+    if auto and not auto_on():
+        return load_state()
+    st = load_state()
+    st["installed"] = installed_version()
+    st["checked"] = datetime.datetime.now().isoformat(timespec="seconds")
+    try:
+        rel = newest_release()
+        st.pop("error", None)
+    except Exception as e:
+        st["error"] = "Could not reach GitHub"
+        save_state(st)
+        print(st["error"], file=sys.stderr)
+        return st
+    if rel:
+        assets = {a["name"]: a for a in rel.get("assets", [])}
+        st["latest"] = rel["tag_name"]
+        st["notes"] = (rel.get("body") or "").strip()
+        st["size"] = sum(a.get("size", 0) for a in assets.values())
+    else:
+        st["latest"] = None
+    st["available"] = bool(rel) and version_key(st["latest"]) > version_key(st["installed"])
+    save_state(st)
+    return st
+
+
+def status():
+    st = load_state()
+    st["installed"] = installed_version()
+    st["available"] = bool(st.get("latest")) and version_key(st["latest"]) > version_key(st["installed"])
+    st["auto"] = "on" if auto_on() else "off"
+    st["development"] = os.path.exists(DEV_MARKER)
+    try:
+        st["progress"] = json.load(open(PROGRESS))
+    except (OSError, ValueError):
+        st["progress"] = None
+    return st
+
+
+def set_auto(on):
+    write_setting("UPDATE_AUTO_CHECK", "on" if on else "off")
+    subprocess.run(["systemctl", "--user", "enable" if on else "disable", "--now", TIMER],
+                   capture_output=True)
+
+
+# ------------------------------------------------------------------ apply (root)
+class Failed(Exception):
+    pass
+
+
+def log(*a):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(map(str, a))
+    print(line, flush=True)
+    with open(LOG, "a") as f:
+        f.write(line + "\n")
+
+
+def progress(step, text, error=None, done=False):
+    os.makedirs(os.path.dirname(PROGRESS), exist_ok=True)
+    tmp = PROGRESS + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"step": step, "of": 6, "text": text, "error": error, "done": done}, f)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, PROGRESS)
+    log(f"[{step}/6] {text}" + (f" — ERROR: {error}" if error else ""))
+
+
+def run(*cmd, user=None, **kw):
+    if user:
+        cmd = ("runuser", "-u", user, "--", *cmd)
+    log("$", " ".join(cmd))
+    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    with open(LOG, "a") as f:
+        f.write(r.stdout)
+    if r.returncode != 0:
+        raise Failed(f"{cmd[4] if user else cmd[0]} failed ({r.returncode})")
+    return r.stdout
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(url, dest, sha256=None):
+    req = urllib.request.Request(url, headers={"User-Agent": "act1-update",
+                                               "Accept": "application/octet-stream"})
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + ".part", "wb") as f:
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            h.update(chunk)
+    if sha256 and h.hexdigest() != sha256:
+        os.remove(dest + ".part")
+        raise Failed(f"checksum mismatch: {os.path.basename(dest)}")
+    os.replace(dest + ".part", dest)
+
+
+def loader_entry(path):
+    e = {"initrd": []}
+    for line in open(path):
+        k, _, v = line.strip().partition(" ")
+        if k == "initrd":
+            e["initrd"].append(v.strip())
+        elif k:
+            e[k] = v.strip()
+    return e
+
+
+def snapshot(version_from):
+    """@prev = the running system, bootable from the boot menu."""
+    src = subprocess.run(["findmnt", "-no", "SOURCE", "/"], capture_output=True, text=True).stdout.strip()
+    dev, _, sub = src.partition("[")
+    sub = sub.rstrip("]").lstrip("/")
+    if subprocess.run(["findmnt", "-no", "FSTYPE", "/"], capture_output=True, text=True).stdout.strip() != "btrfs":
+        raise Failed("the system is not on btrfs: no way back after an update")
+    if sub == PREV:
+        raise Failed("running the previous version: restore it first")
+    os.makedirs(TOP, exist_ok=True)
+    run("mount", "-o", "subvolid=5", dev, TOP)
+    try:
+        if os.path.isdir(os.path.join(TOP, PREV)):
+            run("btrfs", "subvolume", "delete", os.path.join(TOP, PREV))
+        run("btrfs", "subvolume", "snapshot", os.path.join(TOP, sub), os.path.join(TOP, PREV))
+        fstab = os.path.join(TOP, PREV, "etc/fstab")
+        text = open(fstab).read()
+        text = re.sub(rf"subvol=/?{re.escape(sub)}(?=[,\s]|$)", f"subvol=/{PREV}", text)
+        open(fstab, "w").write(text)
+    finally:
+        run("umount", TOP)
+
+    # its kernel on the EFI partition and a boot entry
+    conf = open("/boot/loader/loader.conf").read()
+    m = re.search(r"^default\s+(\S+)", conf, re.M)
+    entry = loader_entry(f"/boot/loader/entries/{m.group(1) if m else 'act1.conf'}")
+    pdir = "/boot/act1-prev"
+    shutil.rmtree(pdir, ignore_errors=True)
+    os.makedirs(pdir)
+    files = [entry["linux"], *entry["initrd"]]
+    for f in files:
+        shutil.copy2("/boot" + f, os.path.join(pdir, os.path.basename(f)))
+    opts = re.sub(rf"rootflags=subvol=/?{re.escape(sub)}(?=[,\s]|$)", f"rootflags=subvol={PREV}", entry["options"])
+    title = "Act I (before the update)" if version_from == "0" else f"Act I (previous version: {version_from})"
+    lines = [f"title   {title}", "sort-key zz-act1-prev",
+             f"linux   /act1-prev/{os.path.basename(entry['linux'])}"]
+    lines += [f"initrd  /act1-prev/{os.path.basename(i)}" for i in entry["initrd"]]
+    lines.append(f"options {opts}")
+    with open("/boot/loader/entries/act1-prev.conf", "w") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def apply_root(user):
+    home = os.path.expanduser(f"~{user}")
+    global REPO_DIR, SETTINGS, DEV_MARKER
+    REPO_DIR, SETTINGS = os.path.join(home, "act1"), os.path.join(home, ".config/act1/settings.conf")
+    DEV_MARKER = os.path.join(home, ".config/act1/development-machine")
+    if os.path.exists(DEV_MARKER):
+        raise Failed("development machine: not updated")
+    old = installed_version()
+    rel = newest_release()
+    if not rel or version_key(rel["tag_name"]) <= version_key(old):
+        raise Failed("no newer release")
+    ver = rel["tag_name"]
+    assets = {a["name"]: a for a in rel.get("assets", [])}
+    if "act1-release.json" not in assets:
+        raise Failed("release without act1-release.json")
+    work = os.path.join(CACHE, ver)
+    os.makedirs(work, exist_ok=True)
+    log(f"=== update {old} → {ver} ({repo()})")
+
+    # 1) download: nothing changes on the system yet
+    progress(1, "Downloading")
+    if shutil.disk_usage("/").free < MIN_FREE_GB * 2**30:
+        raise Failed(f"less than {MIN_FREE_GB} GB free")
+    download(assets["act1-release.json"]["browser_download_url"], os.path.join(work, "act1-release.json"))
+    man = json.load(open(os.path.join(work, "act1-release.json")))
+    if man.get("version") != ver:
+        raise Failed("release manifest does not match the tag")
+    for name, sha in man.get("assets", {}).items():
+        if name not in assets:
+            raise Failed(f"missing asset {name}")
+        dest = os.path.join(work, name)
+        if not (os.path.exists(dest) and file_sha256(dest) == sha):
+            download(assets[name]["browser_download_url"], dest, sha)
+    # the release's package repository (the same as the ISO's): unpacked, the tar removed
+    pkgdir = os.path.join(work, "repo")
+    shutil.rmtree(pkgdir, ignore_errors=True)
+    os.makedirs(pkgdir)
+    with tarfile.open(os.path.join(work, "act1-packages.tar")) as t:
+        t.extractall(pkgdir, filter="data")
+    os.remove(os.path.join(work, "act1-packages.tar"))
+    if not os.path.exists(os.path.join(pkgdir, "act1.db")):
+        raise Failed("act1-packages.tar has no repository database")
+    # a lock left by an interrupted pacman (power cut, stopped update) would stop us
+    if os.path.exists("/var/lib/pacman/db.lck") and \
+            subprocess.run(["pgrep", "-x", "pacman"], capture_output=True).returncode != 0:
+        log("removing a stale pacman lock")
+        os.remove("/var/lib/pacman/db.lck")
+    pconf = os.path.join(work, "pacman.conf")
+    with open(pconf, "w") as f:
+        f.write(f"""# act1-update {ver}: the release's packages only (the ISO's repository)
+[options]
+Architecture = x86_64 x86_64_v3
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+[act1]
+# Arch packages carry their signatures; Act I's own builds are not signed (the
+# repository came from the release, checked against act1-release.json)
+SigLevel = Optional TrustAll
+Server = file://{pkgdir}
+""")
+    run("pacman", "--config", pconf, "-Sy")
+
+    # 2) snapshot of the running system
+    progress(2, "Saving the current version")
+    snapshot(old)
+
+    # 3) packages (pinned ones included: this pacman.conf has no IgnorePkg)
+    progress(3, "Installing packages")
+    run("pacman", "--config", pconf, "-S", "--needed", "--noconfirm", "archlinux-keyring")
+    run("pacman", "--config", pconf, "-Su", "--noconfirm")
+    shutil.rmtree(pkgdir, ignore_errors=True)
+
+    # 4) Act I itself
+    progress(4, "Updating Act I")
+    url = f"https://github.com/{repo()}.git"
+    run("git", "-C", REPO_DIR, "fetch", "-q", "--depth", "1", url, f"refs/tags/{ver}:refs/tags/{ver}", user=user)
+    run("git", "-C", REPO_DIR, "reset", "-q", "--hard", f"{ver}^{{commit}}", user=user)
+    run("bash", os.path.join(REPO_DIR, "install/act1-setup"), user, REPO_DIR)
+    for mig in sorted(glob.glob(os.path.join(REPO_DIR, "install/migrations/*.sh")),
+                      key=lambda p: version_key(os.path.basename(p)[:-3])):
+        v = os.path.basename(mig)[:-3]
+        if version_key(old) < version_key(v) <= version_key(ver):
+            run("bash", mig, user)
+
+    # 5) Kodi add-ons and Flatpak apps
+    progress(5, "Updating apps")
+    addons = os.path.join(work, "kodi-addons.tar")
+    if os.path.exists(addons):
+        dest = "/usr/local/share/act1/kodi-addons"
+        shutil.rmtree(dest + ".new", ignore_errors=True)
+        os.makedirs(dest + ".new")
+        with tarfile.open(addons) as t:
+            t.extractall(dest + ".new", filter="data")
+        shutil.rmtree(dest, ignore_errors=True)
+        os.replace(dest + ".new", dest)
+    for app, commit in man.get("flatpak", {}).items():
+        try:
+            run("flatpak", "update", "--system", "-y", "--noninteractive", f"--commit={commit}", app)
+        except Failed as e:
+            log("warning:", e, "(the app keeps its current version)")
+
+    # 6) restart
+    progress(6, "Restarting", done=True)
+    log(f"=== {ver} installed; restarting")
+    time.sleep(5)
+    subprocess.run(["systemctl", "reboot"])
+
+
+def apply():
+    """Start the update as a system service of its own: it goes on if the menu closes."""
+    if os.geteuid() == 0:
+        sys.exit("run as the Act I user")
+    if os.path.exists(DEV_MARKER):
+        sys.exit("This is a development machine: it is not updated")
+    user = pwd.getpwuid(os.getuid()).pw_name
+    # The update is done by the act1-update of the release being installed, not by this
+    # one: a release may change its own format or steps, and old boxes still follow it.
+    rel = newest_release()
+    if not rel or version_key(rel["tag_name"]) <= version_key(installed_version()):
+        sys.exit("No newer release")
+    script = f"/tmp/act1-update-{rel['tag_name']}"
+    try:
+        req = urllib.request.Request(
+            f"https://raw.githubusercontent.com/{repo()}/{rel['tag_name']}/bin/act1-update",
+            headers={"User-Agent": "act1-update"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            code = r.read()
+    except Exception:
+        sys.exit("Could not reach GitHub")
+    with open(script, "wb") as f:
+        f.write(code)
+    os.chmod(script, 0o755)
+    r = subprocess.run(["sudo", "-n", "systemd-run", "--unit", "act1-update", "--collect",
+                        "--description", "Act I update", sys.executable, script,
+                        "apply-root", user], capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(r.stderr.strip() or "could not start the update")
+    print("Update started")
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "status"
+    if cmd == "status":
+        print(json.dumps(status()))
+    elif cmd == "check":
+        st = check(auto="--auto" in argv)
+        if st.get("error"):
+            sys.exit(1)
+        print(f"Act I {st['latest']} available" if st.get("available") else "Act I is up to date")
+    elif cmd == "auto" and len(argv) == 2:
+        print("on" if auto_on() else "off")
+    elif cmd == "auto" and len(argv) == 3 and argv[2] in ("on", "off"):
+        set_auto(argv[2] == "on")
+        print(f"Automatically Check for Updates: {argv[2].capitalize()}")
+    elif cmd == "apply":
+        apply()
+    elif cmd == "apply-root" and len(argv) == 3 and os.geteuid() == 0:
+        os.makedirs(os.path.dirname(PROGRESS), exist_ok=True)
+        try:
+            apply_root(argv[2])
+        except Exception as e:
+            progress(0, "Update failed", error=str(e))
+            log("=== failed:", repr(e))
+            sys.exit(1)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

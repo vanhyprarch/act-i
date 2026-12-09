@@ -53,8 +53,8 @@ FocusScope {
             onStreamFinished: { try { page.apps = JSON.parse(text); } catch (e) {} }
         }
     }
-    onVisibleChanged: if (visible) appsProc.running = true
-    Component.onCompleted: appsProc.running = true
+    onVisibleChanged: if (visible) { appsProc.running = true; updateProc.running = true; }
+    Component.onCompleted: { appsProc.running = true; updateProc.running = true; }
 
     readonly property int columns: 5
     readonly property int tileW: 312
@@ -286,8 +286,31 @@ FocusScope {
 
     }   // gridLayer
 
+    // Settings → Update: a new release was found (weekly check or "Check for Updates");
+    // installing it is the user's choice, from Settings → Update
+    property var update: ({})
+    Process {
+        id: updateProc
+        command: ["act1-update", "status"]
+        stdout: StdioCollector { onStreamFinished: { try { page.update = JSON.parse(text); } catch (e) {} } }
+    }
+    Timer {                          // the weekly check may find one while the Home is shown
+        interval: 3600000
+        repeat: true
+        running: page.visible
+        onTriggered: updateProc.running = true
+    }
+    Text {
+        anchors { right: bottomRow.left; rightMargin: 28; verticalCenter: bottomRow.verticalCenter }
+        visible: !!page.update.available && !page.update.development
+        text: "Update available"
+        color: Theme.textMuted
+        font { family: Theme.font; pixelSize: 20 }
+    }
+
     // Info, settings and power buttons, bottom-right
     Row {
+        id: bottomRow
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 96; bottomMargin: 60 }
         spacing: 24
         CircleButton {

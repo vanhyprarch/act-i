@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Act I — make a release: what installed boxes update to (bin/act1-update).
+
+    act1-release VERSION NOTES-FILE [--test OWNER/NAME] [--dry-run]
+
+The packages installed on this machine (the reference box) ARE the release. Assets:
+  act1-packages.tar   the complete package repository, exactly as the ISO carries it
+                      (install/build-repo: install/packages*.txt + dependencies at the
+                      versions installed here, Act I's own builds included); one file,
+                      so a release is one upload, not hundreds (GitHub flags bursts)
+  kodi-addons.tar     the Kodi add-on zips shipped with Act I (install/build-kodi-addons)
+  act1-packages.txt   the package list, for people
+  act1-release.json   version, sha256 of the assets, Flatpak pins
+Then VERSION is committed, the repository is published (tools/act1-publish: one summary
+commit), tagged VERSION, and the GitHub release is created with the assets (pre-release
+for -alpha/-beta/-rc).
+--test OWNER/NAME publishes to a test repository instead (remote "test", local branch
+"public-test"); the real public branch is not touched. --dry-run stops before
+committing and publishing (assets are left in ~/act1-build/release/VERSION).
+"""
+import argparse, datetime, glob, hashlib, json, os, re, shutil, subprocess, sys, tarfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SRC = os.path.dirname(HERE)
+BUILD = os.path.expanduser("~/act1-build")
+VERSION_RE = r"^\d{4}\.\d{2}(\.\d+)?(-(alpha|beta|rc)\d*)?$"
+MAX_ASSET = 2 * 2**30 - 2**20          # GitHub: 2 GiB per release asset
+
+
+def sh(*cmd, **kw):
+    print("$", " ".join(cmd), flush=True)
+    return subprocess.run(cmd, check=True, text=True, **kw)
+
+
+def out(*cmd):
+    return subprocess.run(cmd, check=True, text=True, capture_output=True).stdout
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("version")
+    ap.add_argument("notes")
+    ap.add_argument("--test", metavar="OWNER/NAME")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    if not re.match(VERSION_RE, a.version):
+        sys.exit(f"bad version {a.version} (e.g. 2026.12-alpha, 2027.03, 2027.03.1)")
+    notes = open(a.notes).read().strip()
+    os.chdir(SRC)
+    if out("git", "status", "--porcelain").strip():
+        sys.exit("commit your changes first")
+
+    rel = os.path.join(BUILD, "release", a.version)
+    shutil.rmtree(rel, ignore_errors=True)
+    os.makedirs(rel)
+
+    print("==> package repository (the same as the ISO's)")
+    repo = os.path.join(rel, "repo")
+    sh(os.path.join(SRC, "install/build-repo"), repo)
+    files = sorted(os.listdir(repo))
+    with tarfile.open(os.path.join(rel, "act1-packages.tar"), "w") as t:
+        for f in files:
+            t.add(os.path.join(repo, f), arcname=f)
+    pkgs = [f for f in files if f.endswith(".pkg.tar.zst")]
+    with open(os.path.join(rel, "act1-packages.txt"), "w") as f:
+        f.write(f"# Act I {a.version}: {len(pkgs)} packages (the reference machine's versions)\n")
+        f.write("".join(p.removesuffix(".pkg.tar.zst") + "\n" for p in pkgs))
+    shutil.rmtree(repo)
+    if os.path.getsize(os.path.join(rel, "act1-packages.tar")) > MAX_ASSET:
+        sys.exit("act1-packages.tar is over GitHub's 2 GiB per asset: split it first")
+
+    print("==> Kodi add-ons")
+    tmp = os.path.join(rel, "kodi-addons")
+    sh(os.path.join(SRC, "install/build-kodi-addons"), tmp)
+    with tarfile.open(os.path.join(rel, "kodi-addons.tar"), "w") as t:
+        for app in sorted(os.listdir(tmp)):
+            t.add(os.path.join(tmp, app), arcname=app)
+    shutil.rmtree(tmp)
+
+    # only the Flatpak apps Act I ships (install/build-flatpaks), never the apps the user
+    # added on this machine
+    shipped = re.search(r"^APPS=\(([^)]*)\)", open(os.path.join(SRC, "install/build-flatpaks")).read(), re.M)
+    flatpak = {app: out("flatpak", "info", "--system", "--show-commit", app).strip()
+               for app in (shipped.group(1).split() if shipped else [])}
+
+    assets = [os.path.join(rel, n) for n in ("act1-packages.tar", "kodi-addons.tar", "act1-packages.txt")]
+    manifest = {"version": a.version, "created": datetime.datetime.now().isoformat(timespec="seconds"),
+                "packages": len(pkgs),
+                "assets": {os.path.basename(p): sha256(p) for p in assets},
+                "flatpak": flatpak}
+    with open(os.path.join(rel, "act1-release.json"), "w") as f:
+        json.dump(manifest, f, indent=1)
+    assets.append(os.path.join(rel, "act1-release.json"))
+    total = sum(os.path.getsize(p) for p in assets)
+    print(f"==> {len(pkgs)} packages; {len(assets)} assets, {total / 2**20:.0f} MiB in {rel}")
+    if a.dry_run:
+        return
+
+    print("==> VERSION, publication, tag, release")
+    open(os.path.join(SRC, "VERSION"), "w").write(a.version + "\n")
+    sh("git", "add", "VERSION")
+    trailer = os.environ.get("ACT1_COMMIT_TRAILER", "")
+    sh("git", "commit", "-q", "-m", f"Act I {a.version}" + (f"\n\n{trailer}" if trailer else ""))
+    env = dict(os.environ)
+    repo_name, remote = "vanhyprarch/act-i", "github"
+    if a.test:
+        repo_name, remote = a.test, "test"
+        env.update(ACT1_PUBLISH_BRANCH="public-test", ACT1_PUBLISH_REMOTE="test")
+        if subprocess.run(["git", "remote", "get-url", "test"], capture_output=True).returncode != 0:
+            sh("git", "remote", "add", "test", f"https://github.com/{repo_name}.git")
+        else:
+            sh("git", "remote", "set-url", "test", f"https://github.com/{repo_name}.git")
+    msg = os.path.join(rel, "commit-message.txt")
+    with open(msg, "w") as f:
+        f.write(f"Act I {a.version}\n\n{notes}\n" + (f"\n{trailer}\n" if trailer else ""))
+    sh(os.path.join(SRC, "tools/act1-publish"), "prepare", msg, env=env)
+    sh(os.path.join(SRC, "tools/act1-publish"), "push", env=env)
+    branch = env.get("ACT1_PUBLISH_BRANCH", "public")
+    sh("git", "tag", "-f", a.version, branch)
+    sh("git", "push", remote, f"refs/tags/{a.version}")
+    cmd = ["gh", "release", "create", a.version, "--repo", repo_name, "--title", f"Act I {a.version}",
+           "--notes-file", a.notes, "--verify-tag"]
+    if "-" in a.version:
+        cmd.append("--prerelease")
+    sh(*cmd, *assets)
+
+
+if __name__ == "__main__":
+    main()

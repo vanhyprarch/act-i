@@ -17,8 +17,8 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 
 PRIVATE=(docs CLAUDE.md)
-BRANCH=public
-REMOTE=github
+BRANCH=${ACT1_PUBLISH_BRANCH:-public}     # tests (tools/act1-release --test): public-test
+REMOTE=${ACT1_PUBLISH_REMOTE:-github}     #                                      test
 
 die() { echo "act1-publish: $*" >&2; exit 1; }
 

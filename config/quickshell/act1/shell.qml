@@ -170,7 +170,9 @@ ShellRoot {
                 { key: "device", icon: "devices", title: "Device Settings",
                   subtitle: "Bluetooth, video, audio, network, keyboard, time, kernel" },
                 { key: "media", icon: "video_library", title: "Multimedia Servers",
-                  subtitle: "Playback settings for Jellyfin and Plex" }
+                  subtitle: "Playback settings for Jellyfin and Plex" },
+                { key: "update", icon: "system_update", title: "Update",
+                  subtitle: "Check for a new version of Act I and install it" }
             ]
             onBack: root.page = "home"
             onOpen: key => root.page = key
@@ -186,7 +188,7 @@ ShellRoot {
                 { key: "video", icon: "tv", title: "Video",
                   subtitle: "Resolution, frame rate and HDMI color format" },
                 { key: "audio", icon: "volume_up", title: "Audio",
-                  subtitle: "Output device and number of channels (2.0, 5.1, 7.1)" },
+                  subtitle: "Output device, channels (2.0, 5.1, 7.1) and volume" },
                 { key: "network", icon: "lan", title: "Network",
                   subtitle: "Wi-Fi networks; IPv4: automatic (DHCP) or manual" },
                 { key: "keyboard", icon: "keyboard", title: "Keyboard",
@@ -202,6 +204,12 @@ ShellRoot {
         MediaPage {
             anchors.fill: parent
             visible: root.page === "media"
+            focus: visible
+            onBack: root.page = "settings"
+        }
+        UpdatePage {
+            anchors.fill: parent
+            visible: root.page === "update"
             focus: visible
             onBack: root.page = "settings"
         }

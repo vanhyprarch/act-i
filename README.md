@@ -117,6 +117,7 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `install/act1-install` | installer: wipes a disk (2 GiB EFI + btrfs root: subvolumes `@` = / with /home, `@log`, `@pkg`; zstd), installs Arch + Act I from the offline repo |
 | `install/build-repo` | offline repository: `packages*.txt` + deps at the versions installed here |
 | `install/build-iso` | installer ISO (archiso releng + Act I + offline repo), Ventoy-friendly |
+| `bin/act1-update`, `tools/act1-release` | Settings → Update: check, install and roll back releases; make a release from this machine |
 | `tools/act1-publish` | publishes this repository on GitHub as one summary commit per publication (branch `public`, without the private notes `docs/` and `CLAUDE.md`; privacy check first) |
 | `install/act1-initramfs-combine` | used by build-iso: one live initramfs with the modules of both kernels, so Ventoy's normal mode boots every entry |
 
@@ -170,6 +171,31 @@ SSH keys, `~/.config/act1/private-strings`) is found in what would go in.
 Hardware adaptation at runtime (`bin/act1-hw`): Hyprland output and scale, the HDMI
 colour format (`bin/act1-video`, any Intel/AMD GPU), Kodi's HDMI audio device (re-detected before
 every Kodi start, while the menu still drives the display).
+
+## Updates
+
+Settings → Update: **Check for Updates** asks GitHub for the newest release of this
+repository; **Update System** installs it, only when the user chooses (with **Automatically
+Check for Updates** on, a weekly check shows "Update available" on the Home screen). An update
+downloads the release's complete package repository (the same one the ISO carries, one
+`act1-packages.tar`), saves the running system as a btrfs snapshot with a boot entry
+"Act I (previous version)" (hold Space at power on), installs the packages, moves `~/act1` to
+the release tag, runs `install/act1-setup` and the release's migrations, and restarts.
+Details: `bin/act1-update`; releases are made with `tools/act1-release`. Releases are planned
+about every three months, plus urgent fixes.
+
+## Development machine
+
+A development machine is an Act I box with this repository as its `~/act1`:
+
+1. Install Act I from the latest ISO (Install Act I).
+2. Replace `~/act1` with a clone of the development repository (the public one, or the
+   maintainer's full one) and log in to GitHub: `gh auth login`.
+3. Build Act I's own packages when needed: `pkg/kodi` (`kodi-gles`, about 30 min) and
+   `pkg/python-bscpylgtv` with `makepkg` (see the comment at the top of each `PKGBUILD`).
+   The CachyOS kernel and the Kodi add-on zips of each release are attached to its GitHub
+   release.
+4. `install/build-iso` builds a new ISO from the packages installed on this machine.
 
 ## Logs
 
