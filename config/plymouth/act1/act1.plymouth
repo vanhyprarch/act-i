@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Act I
+Description=Act I boot splash: the menu background with the logo and "Act I"
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/act1
+ScriptFile=/usr/share/plymouth/themes/act1/act1.script

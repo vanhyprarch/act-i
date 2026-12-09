@@ -1,0 +1,457 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → Network (IPv4), through NetworkManager.
+
+    act1-network devices               JSON: Ethernet / Wi-Fi interfaces, state, current IPv4
+    act1-network ipv4 DEVICE           JSON: the IPv4 settings of the device's connection
+    act1-network set DEVICE dhcp
+    act1-network set DEVICE manual IP MASK GATEWAY DNS1 [DNS2]
+        apply, then check that the gateway answers; if it does not within ~15 s the
+        previous settings are restored (a wrong address must not cut the box off).
+        Prints "done ADDRESS" or "error MESSAGE" (the last line).
+
+    act1-network wifi status          JSON: radio, Wi-Fi device, the network in use and the
+                                      networks around (strongest first; saved ones marked)
+    act1-network wifi rescan
+    act1-network wifi radio on|off
+    act1-network wifi connect SSID [hidden]
+        the password, if any, is read from stdin (one line: never on a command line or in
+        a log). A saved network with no password given: its saved one. Prints "connecting",
+        then "done ADDRESS", "error wrong-password" or "error MESSAGE". A new network whose
+        password is wrong is not kept.
+    act1-network wifi forget SSID
+    act1-network ssh status           JSON: SSH server on (started at boot and running) or not
+    act1-network ssh on|off           turn the SSH server on / off, now and at boot (sudo).
+                                      Off keeps the sessions already open (sshd.service has
+                                      KillMode=process): only new connections are refused.
+
+Changing system connections needs no password for local wheel users (NetworkManager's
+own polkit rule). Passwords are kept by NetworkManager (root-only files in
+/etc/NetworkManager/system-connections/). Home networks only: open, WPA2, WPA3 (no
+WPA-Enterprise).
+"""
+import ipaddress, json, os, re, subprocess, sys, time
+
+TYPES = {"ethernet": "Ethernet", "wifi": "Wi-Fi"}
+
+
+def nm(*args, check=False):
+    r = subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=30)
+    if check and r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip() else "nmcli failed")
+    return r.stdout
+
+
+def fields(text):
+    """'KEY:value' lines (nmcli -t) -> {KEY: value}, repeated keys (KEY[2]) merged into lists."""
+    d = {}
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        base = re.sub(r"\[\d+\]$", "", k)
+        if base != k:
+            d.setdefault(base, []).append(v)
+        else:
+            d[k] = v
+    return d
+
+
+def mask_of(prefix):
+    return str(ipaddress.IPv4Network(f"0.0.0.0/{prefix}").netmask)
+
+
+def prefix_of(mask):
+    return ipaddress.IPv4Network(f"0.0.0.0/{mask}").prefixlen      # raises if not a valid mask
+
+
+def device_info(dev):
+    f = fields(nm("-t", "-f", "GENERAL.TYPE,GENERAL.STATE,GENERAL.CONNECTION,GENERAL.CON-UUID,"
+                  "WIRED-PROPERTIES.CARRIER,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", dev))
+    addr = (f.get("IP4.ADDRESS") or [""])[0]
+    ip, _, prefix = addr.partition("/")
+    return {
+        "device": dev,
+        "state": f.get("GENERAL.STATE", ""),
+        "connected": f.get("GENERAL.STATE", "").startswith("100"),
+        "connection": f.get("GENERAL.CONNECTION", ""),
+        "uuid": f.get("GENERAL.CON-UUID", ""),
+        "carrier": f.get("WIRED-PROPERTIES.CARRIER", ""),
+        "ip": ip, "mask": mask_of(prefix) if prefix else "",
+        "gateway": f.get("IP4.GATEWAY", ""),
+        "dns": f.get("IP4.DNS") or [],
+    }
+
+
+def profile_for(dev):
+    """UUID of the connection profile used (or meant) for this device."""
+    info = device_info(dev)
+    if info["uuid"]:
+        return info["uuid"]
+    for uuid in nm("-g", "UUID", "con", "show").split():
+        if nm("-g", "connection.interface-name", "con", "show", uuid).strip() == dev:
+            return uuid
+    return ""
+
+
+def device_list():
+    out, count = [], {}
+    for line in nm("-t", "-f", "DEVICE,TYPE", "device").splitlines():
+        dev, _, typ = line.partition(":")
+        if typ not in TYPES:
+            continue
+        count[typ] = count.get(typ, 0) + 1
+        info = device_info(dev)
+        name = TYPES[typ] + (f" {count[typ]}" if count[typ] > 1 else "")
+        if info["connected"]:
+            status = f"Connected · {info['ip']}" if info["ip"] else "Connected"
+            if typ == "wifi":
+                status = f"{info['connection']} · {status}"
+        elif typ == "ethernet" and info["carrier"] == "off":
+            status = "Cable unplugged"
+        elif typ == "wifi":
+            status = "Not connected" if wifi_radio() else "Off"
+        else:
+            status = "Not connected"
+        out.append({**info, "type": typ, "name": name, "status": status,
+                    "editable": bool(info["uuid"] or (typ == "ethernet" and profile_for(dev)))})
+    # sort: connected first, then Ethernet before Wi-Fi
+    out.sort(key=lambda d: (not d["connected"], d["type"] != "ethernet"))
+    return out
+
+
+def devices():
+    print(json.dumps(device_list()))
+
+
+def profile_ipv4(uuid):
+    v = nm("-g", "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns", "con", "show", uuid).splitlines()
+    v += [""] * (4 - len(v))
+    method, addresses, gateway, dns = v[:4]
+    first = addresses.split(",")[0].strip()
+    ip, _, prefix = first.partition("/")
+    return {"method": "manual" if method == "manual" else "dhcp", "ip": ip,
+            "mask": mask_of(prefix) if prefix else "", "gateway": gateway,
+            "dns": [d for d in re.split(r"[ ,]+", dns) if d]}
+
+
+def ipv4(dev):
+    uuid = profile_for(dev)
+    if not uuid:
+        sys.exit(f"no connection profile for {dev}")
+    info = device_info(dev)
+    print(json.dumps({"device": dev, "uuid": uuid, "profile": profile_ipv4(uuid),
+                      "current": {k: info[k] for k in ("ip", "mask", "gateway", "dns", "connected")}}))
+
+
+def gateway_answers(dev, timeout=15):
+    """The device is connected again and its gateway answers a ping."""
+    end = time.time() + timeout
+    while time.time() < end:
+        info = device_info(dev)
+        if info["connected"] and info["gateway"]:
+            if subprocess.run(["ping", "-c", "1", "-W", "1", "-I", dev, info["gateway"]],
+                              capture_output=True).returncode == 0:
+                return info
+        time.sleep(1)
+    return None
+
+
+def apply(uuid, dev, method, ip="", mask="", gateway="", dns=(), activate=True):
+    if method == "manual":
+        nm("con", "mod", uuid, "ipv4.method", "manual",
+           "ipv4.addresses", f"{ip}/{prefix_of(mask)}", "ipv4.gateway", gateway,
+           "ipv4.dns", " ".join(dns), "ipv4.ignore-auto-dns", "yes", check=True)
+    else:
+        nm("con", "mod", uuid, "ipv4.method", "auto", "ipv4.addresses", "",
+           "ipv4.gateway", "", "ipv4.dns", "", "ipv4.ignore-auto-dns", "no", check=True)
+    if activate:
+        nm("con", "up", uuid, "ifname", dev, check=True)
+
+
+def set_ipv4(dev, method, args):
+    uuid = profile_for(dev)
+    if not uuid:
+        sys.exit(f"no connection profile for {dev}")
+    if method == "manual":
+        if len(args) not in (4, 5):
+            sys.exit(__doc__)
+        ip, mask, gateway, *dns = args
+        try:
+            addr = ipaddress.IPv4Address(ip)
+            net = ipaddress.IPv4Network(f"{ip}/{prefix_of(mask)}", strict=False)
+            gw = ipaddress.IPv4Address(gateway)
+            for d in dns:
+                ipaddress.IPv4Address(d)
+        except ValueError as e:
+            print(f"error {e}", flush=True)
+            sys.exit(1)
+        if gw not in net:
+            print(f"error the gateway {gateway} is not in the network {net}", flush=True)
+            sys.exit(1)
+        if addr in (net.network_address, net.broadcast_address):
+            print(f"error {ip} is not a usable address in {net}", flush=True)
+            sys.exit(1)
+    previous = profile_ipv4(uuid)
+    if not device_info(dev)["connected"]:      # e.g. cable unplugged: save for later
+        try:
+            if method == "manual":
+                apply(uuid, dev, "manual", ip, mask, gateway, dns, activate=False)
+            else:
+                apply(uuid, dev, "dhcp", activate=False)
+        except RuntimeError as e:
+            print(f"error {e}", flush=True)
+            sys.exit(1)
+        print("done saved: applies when connected", flush=True)
+        return
+    print("applying", flush=True)
+    try:
+        if method == "manual":
+            apply(uuid, dev, "manual", ip, mask, gateway, dns)
+        else:
+            apply(uuid, dev, "dhcp")
+        info = gateway_answers(dev, 15 if method == "manual" else 30)
+    except RuntimeError as e:
+        info, err = None, str(e)
+    else:
+        err = "the gateway does not answer"
+    if info:
+        print(f"done {info['ip']}", flush=True)
+        return
+    # restore the previous settings
+    print("restoring", flush=True)
+    try:
+        if previous["method"] == "manual":
+            apply(uuid, dev, "manual", previous["ip"], previous["mask"], previous["gateway"], previous["dns"])
+        else:
+            apply(uuid, dev, "dhcp")
+    except RuntimeError:
+        pass
+    print(f"error {err}: previous settings restored", flush=True)
+    sys.exit(1)
+
+
+# ---------------------------------------------------------------- Wi-Fi
+NM = "org.freedesktop.NetworkManager"
+FAIL_AUTH = {7, 8, 9, 10, 11}     # NMDeviceStateReason: no-secrets, supplicant disconnect/config/failed/timeout
+
+
+def wifi_radio():
+    return nm("radio", "wifi").strip() == "enabled"
+
+
+def wifi_device():
+    for line in nm("-t", "-f", "DEVICE,TYPE", "device").splitlines():
+        dev, _, typ = line.partition(":")
+        if typ == "wifi":
+            return dev
+    return ""
+
+
+def split_t(line):
+    """nmcli -t line -> fields ('\\:' is an escaped colon)."""
+    return [f.replace("\\:", ":").replace("\\\\", "\\") for f in re.split(r"(?<!\\):", line)]
+
+
+def saved_wifi():
+    """{ssid: uuid} of the saved Wi-Fi profiles."""
+    out = {}
+    for line in nm("-t", "-f", "UUID,TYPE", "con", "show").splitlines():
+        uuid, _, typ = line.partition(":")
+        if typ == "802-11-wireless":
+            ssid = nm("-g", "802-11-wireless.ssid", "con", "show", uuid).strip()
+            if ssid:
+                out[ssid] = uuid
+    return out
+
+
+def wifi_status():
+    dev = wifi_device()
+    radio = wifi_radio()
+    saved = saved_wifi()
+    nets = {}
+    if dev and radio:
+        for line in nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list",
+                       "ifname", dev, "--rescan", "no").splitlines():
+            f = split_t(line)
+            if len(f) < 4 or not f[1]:
+                continue                                  # hidden networks have no name
+            inuse, ssid, signal, sec = f[0] == "*", f[1], int(f[2] or 0), f[3]
+            n = nets.get(ssid)
+            if n and n["signal"] >= signal and not inuse:
+                continue
+            nets[ssid] = {"ssid": ssid, "signal": signal, "security": sec,
+                          "secure": bool(sec.strip() and sec.strip() != "--"),
+                          "enterprise": "802.1X" in sec, "saved": ssid in saved,
+                          "active": inuse or (n or {}).get("active", False)}
+    info = device_info(dev) if dev else {}
+    current = None
+    if info.get("connected"):
+        ssid = nm("-g", "802-11-wireless.ssid", "con", "show", info["uuid"]).strip()
+        current = {"ssid": ssid, "ip": info["ip"], "uuid": info["uuid"],
+                   "signal": (nets.get(ssid) or {}).get("signal", 0)}
+    print(json.dumps({"device": dev, "radio": radio, "current": current,
+                      "networks": sorted(nets.values(), key=lambda n: (not n["active"], -n["signal"]))}))
+
+
+def bus_objects():
+    import dbus
+    import dbus.mainloop.glib
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)    # for the device's state signals
+    bus = dbus.SystemBus()
+    nmobj = bus.get_object(NM, "/org/freedesktop/NetworkManager")
+    return dbus, bus, dbus.Interface(nmobj, NM)
+
+
+class StateWatch:
+    """Follow the Wi-Fi device's StateChanged signals (subscribed before activating).
+    Polling misses the cause of a failure: NM goes need-auth -> failed (no-secrets) ->
+    disconnected (reason none) within a millisecond when the password is refused."""
+    def __init__(self, bus, devpath):
+        self.result = None
+        self.started = False
+        bus.add_signal_receiver(self.changed, "StateChanged", NM + ".Device", NM, devpath)
+
+    def changed(self, new, old, reason):
+        new, reason = int(new), int(reason)
+        if new in (40, 50, 60, 70, 80, 90):           # prepare … secondaries: under way
+            self.started = True
+        elif new == 100 and self.started:
+            self.result = "ok"
+        elif new == 120:                              # failed
+            self.result = "auth" if reason in FAIL_AUTH else "failed"
+
+    def wait(self, timeout=45):
+        from gi.repository import GLib
+        ctx = GLib.MainContext.default()
+        end = time.time() + timeout
+        while self.result is None and time.time() < end:
+            ctx.iteration(False)
+            time.sleep(0.02)
+        return self.result or "failed"
+
+
+def wifi_connect(ssid, hidden):
+    dev = wifi_device()
+    if not dev:
+        print("error no Wi-Fi on this box", flush=True)
+        return
+    password = sys.stdin.readline().rstrip("\n") if not sys.stdin.isatty() else ""
+    saved = saved_wifi()
+    print("connecting", flush=True)
+    dbus, bus, nmi = bus_objects()
+    devpath = nmi.GetDeviceByIpIface(dev)
+    watch = StateWatch(bus, devpath)
+    created = None
+    try:
+        if ssid in saved and not password:            # its saved password
+            settings = dbus.Interface(bus.get_object(NM, "/org/freedesktop/NetworkManager/Settings"),
+                                      NM + ".Settings")
+            nmi.ActivateConnection(settings.GetConnectionByUuid(saved[ssid]), devpath, "/")
+        else:
+            if ssid in saved:                         # new password for a saved network
+                nm("con", "delete", saved[ssid])
+            ap = "/"
+            if not hidden:
+                wdev = dbus.Interface(bus.get_object(NM, devpath), NM + ".Device.Wireless")
+                best = -1
+                for path in wdev.GetAllAccessPoints():
+                    props = dbus.Interface(bus.get_object(NM, path), "org.freedesktop.DBus.Properties")
+                    if bytes(props.Get(NM + ".AccessPoint", "Ssid")).decode("utf-8", "replace") == ssid:
+                        strength = int(props.Get(NM + ".AccessPoint", "Strength"))
+                        if strength > best:
+                            ap, best = path, strength
+                if ap == "/":
+                    print("error the network is no longer in range", flush=True)
+                    return
+            settings = {
+                "connection": {"id": dbus.String(ssid), "type": "802-11-wireless",
+                               "interface-name": dev},
+                "802-11-wireless": {"ssid": dbus.ByteArray(ssid.encode())},
+            }
+            if hidden:
+                settings["802-11-wireless"]["hidden"] = dbus.Boolean(True)
+            if password:
+                sec = {"psk": dbus.String(password)}
+                if hidden:
+                    sec["key-mgmt"] = "wpa-psk"
+                settings["802-11-wireless-security"] = sec
+            created, _ = nmi.AddAndActivateConnection(settings, devpath, ap)
+    except dbus.DBusException as e:
+        print(f"error {e.get_dbus_message() or e}", flush=True)
+        return
+    result = watch.wait()
+    if result == "ok":
+        time.sleep(0.5)
+        print(f"done {device_info(dev)['ip']}", flush=True)
+        return
+    if created:                                       # do not keep a network that did not work
+        try:
+            dbus.Interface(bus.get_object(NM, created), NM + ".Settings.Connection").Delete()
+        except dbus.DBusException:
+            pass
+    else:
+        nm("dev", "disconnect", dev)
+    print("error wrong-password" if result == "auth" else "error could not connect", flush=True)
+
+
+def wifi_forget(ssid):
+    uuid = saved_wifi().get(ssid)
+    if uuid:
+        nm("con", "delete", uuid, check=True)
+    print("done")
+
+
+def wifi(args):
+    if args == ["status"]:
+        wifi_status()
+    elif args == ["rescan"]:
+        dev = wifi_device()
+        if dev:
+            nm("dev", "wifi", "rescan", "ifname", dev)   # "not allowed" right after a scan: fine
+    elif len(args) == 2 and args[0] == "radio" and args[1] in ("on", "off"):
+        nm("radio", "wifi", args[1], check=True)
+    elif len(args) in (2, 3) and args[0] == "connect" and args[2:] in ([], ["hidden"]):
+        wifi_connect(args[1], args[2:] == ["hidden"])
+    elif len(args) == 2 and args[0] == "forget":
+        wifi_forget(args[1])
+    else:
+        sys.exit(__doc__)
+
+
+def ssh(args):
+    if args == ["status"]:
+        enabled = subprocess.run(["systemctl", "is-enabled", "sshd.service"], capture_output=True,
+                                 text=True).stdout.strip() == "enabled"
+        active = subprocess.run(["systemctl", "is-active", "sshd.service"], capture_output=True,
+                                text=True).stdout.strip() == "active"
+        print(json.dumps({"on": enabled and active, "enabled": enabled, "active": active,
+                          "user": os.environ.get("USER", ""),
+                          "addresses": [d["ip"] for d in device_list() if d.get("ip")]}))
+    elif args in (["on"], ["off"]):
+        verb = "enable" if args == ["on"] else "disable"
+        r = subprocess.run(["sudo", "-n", "systemctl", verb, "--now", "sshd.service"],
+                           capture_output=True, text=True)
+        if r.returncode:
+            sys.exit((r.stderr or r.stdout).strip() or "systemctl failed")
+        print(args[0])
+    else:
+        sys.exit(__doc__)
+
+
+def main(a):
+    if a[1:] == ["devices"] or len(a) == 1:
+        devices()
+    elif len(a) >= 3 and a[1] == "ssh":
+        ssh(a[2:])
+    elif len(a) >= 3 and a[1] == "wifi":
+        wifi(a[2:])
+    elif len(a) == 3 and a[1] == "ipv4":
+        ipv4(a[2])
+    elif len(a) >= 4 and a[1] == "set" and a[3] in ("dhcp", "manual"):
+        set_ipv4(a[2], a[3], a[4:])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

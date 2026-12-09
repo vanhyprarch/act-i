@@ -1,0 +1,8 @@
+# makepkg build products
+pkg/*/build.log
+pkg/*/pkg/
+pkg/*/*.pkg.tar.*
+pkg/*/src/
+pkg/*/*.tar.gz
+pkg/*/*.tar.zst
+__pycache__/

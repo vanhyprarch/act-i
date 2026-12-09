@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""Act I — apps: the home grid, Flathub apps the user adds, and running them.
+
+    act1-apps home                  JSON for the home grid: pre-installed apps that are
+                                    shown, then the user's apps (icon, tile colours)
+    act1-apps order                 JSON: the home grid in its order (for reordering)
+    act1-apps set-order KEY...      save the home order (every key once: jellyfin, plex,
+                                    youtube, gaming, app:<id>; Add App is always last)
+    act1-apps preinstalled          JSON: the pre-installed apps and whether they are shown
+    act1-apps show KEY on|off       show / hide a pre-installed app (jellyfin, plex,
+                                    youtube, gaming) on the home grid
+    act1-apps suggested             JSON: apps suggested for a TV (Flathub, cached a day)
+    act1-apps search QUERY          JSON: Flathub search results
+    act1-apps install APP_ID        install system-wide from Flathub; prints "progress N"
+                                    lines, then "done" or "error MESSAGE"
+    act1-apps remove APP_ID         uninstall a user app (with its data and the runtimes
+                                    nothing else needs)
+    act1-apps updates               JSON: user apps with an update on Flathub
+    act1-apps update APP_ID|all     update user apps (progress lines as for install)
+    act1-apps launch APP_ID         run fullscreen in the menu's Hyprland; returns when
+                                    the app has closed
+    act1-apps hdr                   JSON: Settings → App HDR (YouTube + added apps)
+    act1-apps set-hdr KEY on|off    allow an app to switch the TV to HDR or not
+                                    (KEY: youtube or app:<id>)
+
+User apps = apps installed from the menu (Add App), listed in ~/.config/act1/apps.json;
+only those can be removed / updated from Settings → Apps. Pre-installed apps (Jellyfin,
+Plex, YouTube, Moonlight) can only be hidden (APP_SHOW_<KEY> in settings.conf).
+Installing and removing system-wide needs no password for local wheel users
+(Flatpak's own polkit rule).
+"""
+import json, os, re, subprocess, sys, tempfile, time, urllib.request
+
+HOME = os.path.expanduser("~")
+REGISTRY = os.path.join(HOME, ".config/act1/apps.json")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "act1", "flathub")
+EXPORTS = "/var/lib/flatpak/exports/share/icons/hicolor"
+FLATHUB = "https://flathub.org/api/v2"
+UA = {"User-Agent": "act1-apps/1.0", "Content-Type": "application/json"}
+
+PREINSTALLED = [("jellyfin", "Jellyfin"), ("plex", "Plex"), ("youtube", "YouTube"), ("gaming", "Moonlight")]
+SUGGESTED = [
+    "com.valvesoftware.Steam", "com.valvesoftware.SteamLink", "org.libretro.RetroArch",
+    "net.retrodeck.retrodeck", "io.github.streetpea.Chiaki4deck", "tv.plex.PlexHTPC",
+    "com.plexamp.Plexamp", "org.jellyfin.JellyfinDesktop", "com.spotify.Client",
+    "com.stremio.Stremio", "org.videolan.VLC", "org.mozilla.firefox",
+]
+
+
+# ---------------------------------------------------------------- small helpers
+
+def out(obj):
+    print(json.dumps(obj), flush=True)
+
+
+def settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(key, value):
+    s = settings()
+    s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    with open(SETTINGS + ".tmp", "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        f.writelines(f"{k}={v}\n" for k, v in s.items())
+    os.replace(SETTINGS + ".tmp", SETTINGS)
+
+
+def registry():
+    try:
+        return json.load(open(REGISTRY)).get("apps", [])
+    except (OSError, ValueError):
+        return []
+
+
+def stored_order():
+    try:
+        return json.load(open(REGISTRY)).get("order", [])
+    except (OSError, ValueError):
+        return []
+
+
+def save_registry(apps, order=None):
+    os.makedirs(os.path.dirname(REGISTRY), exist_ok=True)
+    with open(REGISTRY + ".tmp", "w") as f:
+        json.dump({"apps": apps, "order": stored_order() if order is None else order}, f, indent=2)
+    os.replace(REGISTRY + ".tmp", REGISTRY)
+
+
+def installed_ids():
+    r = subprocess.run(["flatpak", "list", "--system", "--app", "--columns=application"],
+                       capture_output=True, text=True)
+    return set(r.stdout.split())
+
+
+def valid_id(app_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}", app_id or ""):
+        sys.exit(f"invalid app id: {app_id}")
+    return app_id
+
+
+def http_json(url, data=None):
+    req = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None,
+                                 headers=UA)
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+# ---------------------------------------------------------------- icons and tile colours
+
+def local_icon(app_id):
+    for size in ("scalable", "512x512", "256x256", "128x128", "64x64"):
+        for ext in ("svg", "png"):
+            p = f"{EXPORTS}/{size}/apps/{app_id}.{ext}"
+            if os.path.exists(p):
+                return p
+    return ""
+
+
+def cached_icon(app_id, url):
+    """Flathub icon of an app (not installed yet), downloaded once."""
+    if not url:
+        return ""
+    path = os.path.join(CACHE, "icons", app_id + ".png")
+    if not os.path.exists(path):
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            req = urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]})
+            with urllib.request.urlopen(req, timeout=20) as r, open(path + ".tmp", "wb") as f:
+                f.write(r.read())
+            os.replace(path + ".tmp", path)
+        except OSError:
+            return ""
+    return path
+
+
+def tile_colours(icon):
+    """Tile gradient from the icon's average opaque colour, darkened so the icon stands out."""
+    try:
+        from PIL import Image
+        if icon.endswith(".svg"):
+            tmp = tempfile.NamedTemporaryFile(suffix=".png", delete=False).name
+            subprocess.run(["rsvg-convert", "-w", "64", "-h", "64", icon, "-o", tmp], check=True)
+            img = Image.open(tmp).convert("RGBA")
+            os.unlink(tmp)
+        else:
+            img = Image.open(icon).convert("RGBA").resize((64, 64))
+        data = img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata()
+        px = [p for p in data if p[3] > 200]
+        if not px:
+            raise ValueError("transparent icon")
+        avg = [sum(p[i] for p in px) / len(px) for i in range(3)]
+    except Exception:
+        avg = [90, 96, 104]
+    hexc = lambda f: "#" + "".join(f"{max(0, min(255, int(c * f))):02x}" for c in avg)
+    return hexc(0.62), hexc(0.38)
+
+
+# ---------------------------------------------------------------- home grid
+
+def preinstalled():
+    s = settings()
+    return [{"key": k, "name": n, "shown": s.get(f"APP_SHOW_{k.upper()}", "on") != "off"}
+            for k, n in PREINSTALLED]
+
+
+def user_apps():
+    have = installed_ids()
+    apps = []
+    for a in registry():
+        if a["id"] in have:
+            apps.append({**a, "icon": local_icon(a["id"])})
+    return apps
+
+
+def order_keys(apps=None):
+    """Home grid order (Settings → Apps → Reorder App Icons): the saved order, then
+    anything new (a newly added app goes last, before Add App). Keys: the
+    pre-installed keys and "app:<id>"; hidden pre-installed apps keep their place."""
+    keys = [k for k, _ in PREINSTALLED] + ["app:" + a["id"] for a in (apps if apps is not None else user_apps())]
+    saved = [k for k in stored_order() if k in keys]
+    return saved + [k for k in keys if k not in saved]
+
+
+def home():
+    apps = user_apps()
+    out({"preinstalled": {p["key"]: p["shown"] for p in preinstalled()},
+         "order": order_keys(apps),
+         "apps": [{"id": a["id"], "name": a["name"], "icon": a["icon"],
+                   "c1": a.get("c1", "#3a3f46"), "c2": a.get("c2", "#25292e")} for a in apps]})
+
+
+def order_list():
+    """The home grid in order, for the reorder page."""
+    apps = {"app:" + a["id"]: a for a in user_apps()}
+    shown = {p["key"]: p for p in preinstalled()}
+    res = []
+    for k in order_keys(list(apps.values())):
+        if k in apps:
+            res.append({"key": k, "name": apps[k]["name"], "icon": apps[k]["icon"], "shown": True})
+        else:
+            res.append({"key": k, "name": shown[k]["name"], "logo": k, "shown": shown[k]["shown"]})
+    out(res)
+
+
+def set_order(keys):
+    valid = order_keys()
+    if sorted(keys) != sorted(valid):
+        sys.exit("set-order needs every home key exactly once: " + " ".join(valid))
+    save_registry(registry(), keys)
+
+
+# ---------------------------------------------------------------- Flathub catalogue
+
+def prefetch_icons(pairs):
+    """Download missing Flathub icons in parallel (a search lists up to 20 apps)."""
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [(i, u) for i, u in pairs if u and not local_icon(i)
+            and not os.path.exists(os.path.join(CACHE, "icons", i + ".png"))]
+    if todo:
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda iu: cached_icon(*iu), todo))
+
+
+def entry(app_id, name, summary, icon_url, verified, have):
+    return {"id": app_id, "name": name or app_id, "summary": summary or "",
+            "icon": local_icon(app_id) or cached_icon(app_id, icon_url),
+            "verified": bool(verified), "installed": app_id in have}
+
+
+def suggested():
+    have = installed_ids()
+    cache = os.path.join(CACHE, "suggested.json")
+    try:
+        if time.time() - os.path.getmtime(cache) < 86400:
+            data = json.load(open(cache))
+        else:
+            raise OSError
+    except (OSError, ValueError):
+        data = []
+        for app_id in SUGGESTED:
+            try:
+                d = http_json(f"{FLATHUB}/appstream/{app_id}")
+            except Exception:
+                continue
+            meta = d.get("metadata") or {}
+            data.append({"id": app_id, "name": d.get("name"), "summary": d.get("summary"),
+                         "icon_url": d.get("icon"),
+                         "verified": meta.get("flathub::verification::verified") in (True, "true")})
+        if data:
+            os.makedirs(CACHE, exist_ok=True)
+            json.dump(data, open(cache, "w"))
+    prefetch_icons([(d["id"], d.get("icon_url")) for d in data])
+    out([entry(d["id"], d["name"], d["summary"], d.get("icon_url"), d["verified"], have) for d in data])
+
+
+def search(query):
+    have = installed_ids()
+    try:
+        hits = http_json(f"{FLATHUB}/search", {"query": query}).get("hits", [])
+    except Exception as e:
+        out({"error": f"Flathub is not reachable ({e.__class__.__name__})"})
+        return
+    hits = [h for h in hits if h.get("type", "desktop-application") == "desktop-application"][:20]
+    prefetch_icons([(h["app_id"], h.get("icon")) for h in hits])
+    res = [entry(h["app_id"], h.get("name"), h.get("summary"), h.get("icon"),
+                 h.get("verification_verified"), have) for h in hits]
+    out(res)
+
+
+# ---------------------------------------------------------------- install / remove / update
+
+def run_flatpak(args):
+    """Run flatpak, turning its progress bar into "progress N" lines. Flatpak only
+    draws progress on a terminal, so it runs on a pseudo-terminal."""
+    import pty, select
+    master, slave = pty.openpty()
+    env = {**os.environ, "COLUMNS": "200", "LC_ALL": "C.UTF-8"}
+    p = subprocess.Popen(["flatpak", *args], stdin=subprocess.DEVNULL, stdout=slave, stderr=slave,
+                         env=env, close_fds=True)
+    os.close(slave)
+    last, tail, buf = -1, [], ""
+    while True:
+        try:
+            r, _, _ = select.select([master], [], [], 0.5)
+            chunk = os.read(master, 4096).decode(errors="replace") if r else ""
+        except OSError:          # terminal closed: flatpak has exited
+            break
+        if not chunk:
+            if p.poll() is not None:
+                break
+            continue
+        buf += re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", chunk)      # drop terminal escapes
+        *lines, buf = re.split(r"[\r\n]", buf)
+        for line in (l.strip() for l in lines):
+            if not line:
+                continue
+            tail = (tail + [line])[-5:]
+            m = re.findall(r"(\d{1,3})%", line)
+            if m and int(m[-1]) != last:
+                last = int(m[-1])
+                print(f"progress {last}", flush=True)
+    os.close(master)
+    return p.wait(), tail
+
+
+def install(app_id):
+    code, tail = run_flatpak(["install", "--system", "-y", "flathub", app_id])
+    if code != 0:
+        print("error " + (tail[-1] if tail else "flatpak failed"), flush=True)
+        sys.exit(1)
+    info = subprocess.run(["flatpak", "info", "--system", app_id], capture_output=True, text=True).stdout
+    name = (re.search(r"^\s*(.+?) - ", info, re.M) or [None, app_id])[1].strip() if info else app_id
+    icon = local_icon(app_id)
+    c1, c2 = tile_colours(icon) if icon else ("#3a3f46", "#25292e")
+    apps = [a for a in registry() if a["id"] != app_id] + [{"id": app_id, "name": name, "c1": c1, "c2": c2}]
+    save_registry(apps)
+    print("done", flush=True)
+
+
+def remove(app_id):
+    if app_id not in {a["id"] for a in registry()}:
+        sys.exit(f"{app_id} is not an app added from the menu")
+    code, tail = run_flatpak(["uninstall", "--system", "-y", "--delete-data", app_id])
+    if code != 0 and app_id in installed_ids():
+        print("error " + (tail[-1] if tail else "flatpak failed"), flush=True)
+        sys.exit(1)
+    run_flatpak(["uninstall", "--system", "-y", "--unused"])
+    save_registry([a for a in registry() if a["id"] != app_id])
+    print("done", flush=True)
+
+
+def updates():
+    mine = {a["id"]: a for a in user_apps()}
+    r = subprocess.run(["flatpak", "remote-ls", "--system", "--updates", "--app",
+                        "--columns=application", "flathub"], capture_output=True, text=True)
+    pending = set(r.stdout.split())
+    out([{"id": i, "name": a["name"], "icon": a["icon"], "update": i in pending}
+         for i, a in mine.items()])
+
+
+def update(which):
+    mine = [a["id"] for a in user_apps()]
+    ids = mine if which == "all" else [which] if which in mine else []
+    if not ids:
+        print("done", flush=True)
+        return
+    code, tail = run_flatpak(["update", "--system", "-y", *ids])
+    print("done" if code == 0 else "error " + (tail[-1] if tail else "flatpak failed"), flush=True)
+
+
+# ---------------------------------------------------------------- App HDR
+
+HDR_AUTO = os.path.join(os.path.dirname(os.path.realpath(__file__)), "act1-hdr-auto")
+
+
+def hdr_list():
+    s = settings()
+    res = [{"key": "youtube", "name": "YouTube", "hdr": s.get("YOUTUBE_HDR", "off") == "on"}]
+    for a in user_apps():
+        res.append({"key": "app:" + a["id"], "name": a["name"], "icon": a["icon"],
+                    "hdr": bool(a.get("hdr"))})
+    out(res)
+
+
+def app_hdr(key):
+    if key == "youtube":
+        return settings().get("YOUTUBE_HDR", "off") == "on"
+    return any(a.get("hdr") for a in registry() if "app:" + a["id"] == key)
+
+
+def set_hdr(key, on):
+    if key == "youtube":
+        write_setting("YOUTUBE_HDR", "on" if on else "off")
+        return
+    apps = registry()
+    for a in apps:
+        if "app:" + a["id"] == key:
+            a["hdr"] = on
+            a.pop("hdr_note", None)
+    save_registry(apps)
+
+
+class HdrSession:
+    """Automatic HDR around an app whose App HDR switch is on."""
+    def __init__(self, key, name):
+        self.key, self.name, self.on = key, name, False
+
+    def __enter__(self):
+        self.on = app_hdr(self.key)
+        if self.on:
+            subprocess.run([HDR_AUTO, "on"], capture_output=True)
+        return self
+
+    def __exit__(self, *exc):
+        if self.on:
+            subprocess.run([HDR_AUTO, "off"], capture_output=True)
+
+
+# ---------------------------------------------------------------- launch fullscreen
+
+def windows():
+    try:
+        return json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True,
+                                         text=True, timeout=5).stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def launch(app_id):
+    """Run the app and make its main window fullscreen (the first new window after
+    launch). Some apps leave fullscreen once right after start, so it is restored,
+    but at most MAX_FULLSCREEN times: an app that keeps leaving fullscreen would
+    otherwise flip the output between HDR and SDR (cm_auto_hdr) with a full modeset
+    each time, and the TV loses the signal (seen with Plexamp)."""
+    MAX_FULLSCREEN = 3
+    name = next((a["name"] for a in registry() if a["id"] == app_id), app_id)
+    with HdrSession("app:" + app_id, name):
+        run_fullscreen(app_id, MAX_FULLSCREEN)
+
+
+def run_fullscreen(app_id, MAX_FULLSCREEN):
+    before = {w["address"] for w in windows()}
+    proc = subprocess.Popen(["flatpak", "run", app_id])
+    main, started, seen_any, fullscreened = None, time.time(), False, 0
+    while True:
+        ws = [w for w in windows() if w["address"] not in before]
+        if ws:
+            seen_any = True
+            if main not in {w["address"] for w in ws}:
+                main = ws[0]["address"]
+            w = next(w for w in ws if w["address"] == main)
+            if not w.get("fullscreen") and fullscreened < MAX_FULLSCREEN:
+                fullscreened += 1
+                subprocess.run(["hyprctl", "dispatch",
+                                f"hl.dsp.window.fullscreen({{ window = 'address:{main}' }})"],
+                               capture_output=True, timeout=5)
+        elif proc.poll() is not None and (seen_any or time.time() - started > 60):
+            break                   # app closed (or never showed a window)
+        time.sleep(0.5 if time.time() - started < 30 else 1.0)
+    if proc.poll() is None:
+        proc.wait()
+
+
+def main(a):
+    cmd = a[1] if len(a) > 1 else ""
+    if cmd == "home":
+        home()
+    elif cmd == "order":
+        order_list()
+    elif cmd == "set-order" and len(a) >= 3:
+        set_order(a[2:])
+    elif cmd == "preinstalled":
+        out(preinstalled())
+    elif cmd == "show" and len(a) == 4 and a[2] in dict(PREINSTALLED) and a[3] in ("on", "off"):
+        write_setting(f"APP_SHOW_{a[2].upper()}", a[3])
+    elif cmd == "suggested":
+        suggested()
+    elif cmd == "search" and len(a) == 3:
+        search(a[2])
+    elif cmd == "install" and len(a) == 3:
+        install(valid_id(a[2]))
+    elif cmd == "remove" and len(a) == 3:
+        remove(valid_id(a[2]))
+    elif cmd == "updates":
+        updates()
+    elif cmd == "update" and len(a) == 3:
+        update(a[2] if a[2] == "all" else valid_id(a[2]))
+    elif cmd == "hdr":
+        hdr_list()
+    elif cmd == "set-hdr" and len(a) == 4 and a[3] in ("on", "off") and \
+            (a[2] == "youtube" or a[2].startswith("app:")):
+        set_hdr(a[2], a[3] == "on")
+    elif cmd == "launch" and len(a) == 3:
+        launch(valid_id(a[2]))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

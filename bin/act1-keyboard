@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → Keyboard: the system keyboard layout.
+
+    act1-keyboard list           JSON: current layout, common layouts, all layouts
+    act1-keyboard set LAYOUT     e.g. "de": the system layout (localectl)
+
+Only the system configuration changes (systemd-localed: /etc/vconsole.conf and
+/etc/X11/xorg.conf.d/00-keyboard.conf): the console keymap named like the layout
+(kbd-model-map) when there is one, localed deriving the X11 layout from it; else
+the X11 layout, localed converting it for the console. Act I's
+own chain does the rest: act1-keymap.path sees the change and act1-keymap-sync
+reloads Hyprland and sets Kodi; Kodi and Moonlight read it at their next start.
+One layout for every keyboard; the variant goes back to the layout's default (the
+X11 options come with the console keymap). Allowed without a password by
+config/polkit/50-act1-keyboard.rules (local active wheel users).
+"""
+import json, os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+RULES = "/usr/share/X11/xkb/rules/base.lst"
+# Shown first, in this order (XKB layout ids)
+COMMON = ["it", "us", "gb", "de", "fr", "es", "pt", "nl", "be", "ch", "at", "se", "no",
+          "dk", "fi", "pl", "cz", "gr", "tr", "ru", "ua", "jp", "kr", "latam", "br", "ca"]
+
+
+def layouts():
+    """{id: description} from XKB's rules list."""
+    out, inside = {}, False
+    for line in open(RULES, encoding="utf-8"):
+        if line.startswith("! "):
+            inside = line.strip() == "! layout"
+            continue
+        m = re.match(r"\s+(\S+)\s+(.+)$", line) if inside else None
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def current():
+    vals = {}
+    for line in subprocess.run([os.path.join(HERE, "act1-keymap")], capture_output=True,
+                               text=True).stdout.splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            vals[k] = v
+    return vals
+
+
+def console_keymap(layout):
+    """Console keymap for an X11 layout (systemd's kbd-model-map), the one named like
+    the layout if there is one (it -> "it", not "it2" that localed's own conversion picks)."""
+    found = []
+    try:
+        for line in open("/usr/share/systemd/kbd-model-map"):
+            f = line.split()
+            if len(f) >= 4 and not f[0].startswith("#") and f[1] == layout and f[3] == "-":
+                found.append(f[0])
+    except OSError:
+        return ""
+    return layout if layout in found else (found[0] if found else "")
+
+
+def main(a):
+    if a[1:] == ["list"] or len(a) == 1:
+        all_ = layouts()
+        cur = current()
+        print(json.dumps({
+            "current": cur.get("LAYOUT", ""), "variant": cur.get("VARIANT", ""),
+            "common": [{"id": i, "name": all_[i]} for i in COMMON if i in all_],
+            "all": [{"id": i, "name": n} for i, n in sorted(all_.items(), key=lambda x: x[1].lower())],
+        }))
+    elif len(a) == 3 and a[1] == "set" and a[2] in layouts():
+        keymap = console_keymap(a[2])
+        if keymap:          # the console keymap; localed derives the X11 layout from it
+            cmd = ["localectl", "set-keymap", keymap]
+        else:
+            cur = current()
+            cmd = ["localectl", "set-x11-keymap", a[2], cur.get("MODEL") or "pc105", "", cur.get("OPTIONS", "")]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode:
+            sys.exit((r.stderr or r.stdout).strip() or "localectl failed")
+        print(a[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Act I — let Hyprland switch the TV to HDR for a fullscreen HDR window, or not.
+#   act1-hdr-auto on|off
+# Off by default (config/hypr/hyprland.lua): some apps (Plexamp) keep changing their
+# colour description, and with automatic HDR Hyprland then re-modesets the HDMI output
+# over and over (the TV showed "No signal"). Turned on only
+# around apps whose Settings → App HDR switch is on (act1-youtube, act1-apps launch).
+#
+# Turning it off while an app is still in HDR leaves the HDMI "Colorspace" property
+# at BT2020 although Hyprland is back to SDR: the TV then shows the menu washed out.
+# So "off" checks the property and, if it is stuck, switches the output off and on
+# (a moment of black) to make Hyprland set it again.
+case "${1:-}" in
+    on)  hyprctl eval "hl.config({ render = { cm_auto_hdr = 1 } })" >/dev/null ;;
+    off)
+        hyprctl eval "hl.config({ render = { cm_auto_hdr = 0 } })" >/dev/null
+        sleep 1
+        if drm_info 2>/dev/null | grep -m1 '"Colorspace"' | grep -q '= BT2020'; then
+            hyprctl dispatch 'hl.dsp.dpms({ action = "off" })' >/dev/null
+            sleep 1
+            hyprctl dispatch 'hl.dsp.dpms({ action = "on" })' >/dev/null
+        fi ;;
+    *)   echo "usage: act1-hdr-auto on|off" >&2; exit 2 ;;
+esac

@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → System Time.
+
+    act1-time get          JSON: current time zone, UTC offset, NTP sync state,
+                           and the time zones grouped by region (for the menu)
+    act1-time set ZONE     set the system time zone (e.g. Europe/Rome)
+
+The clock itself is kept right by systemd-timesyncd (NTP). Setting the zone
+goes through systemd-timedated; config/polkit/50-act1-timezone.rules lets the
+local user do that without a password.
+"""
+import datetime, json, re, subprocess, sys
+from zoneinfo import ZoneInfo
+
+REGIONS = ["Europe", "America", "Asia", "Africa", "Australia", "Pacific",
+           "Atlantic", "Indian", "Antarctica", "Arctic"]
+
+
+def run(*cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+
+
+def offset(zone, now):
+    o = now.astimezone(ZoneInfo(zone)).utcoffset()
+    mins = int(o.total_seconds() // 60)
+    sign = "+" if mins >= 0 else "-"
+    return f"UTC{sign}{abs(mins) // 60:02d}:{abs(mins) % 60:02d}"
+
+
+def zones():
+    return run("timedatectl", "list-timezones").stdout.split()
+
+
+def get():
+    props = dict(l.split("=", 1) for l in run(
+        "timedatectl", "show", "-p", "Timezone", "-p", "NTP", "-p", "NTPSynchronized").stdout.split("\n") if "=" in l)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    current = props.get("Timezone", "UTC")
+    groups = {r: [] for r in REGIONS}
+    for z in zones():
+        region, _, city = z.partition("/")
+        if region in groups and city:
+            groups[region].append({"id": z, "name": city.replace("_", " ").replace("/", " · "),
+                                   "offset": offset(z, now)})
+    out = {
+        "zone": current,
+        "offset": offset(current, now) if current else "",
+        "ntp": props.get("NTP") == "yes",
+        "synced": props.get("NTPSynchronized") == "yes",
+        "regions": [{"name": r, "zones": groups[r]} for r in REGIONS if groups[r]]
+                   + [{"name": "UTC", "zones": [{"id": "UTC", "name": "UTC", "offset": "UTC+00:00"}]}],
+    }
+    print(json.dumps(out))
+
+
+def set_zone(zone):
+    if zone != "UTC" and zone not in zones():
+        sys.exit(f"unknown time zone: {zone}")
+    r = run("timedatectl", "set-timezone", zone)
+    if r.returncode != 0:
+        sys.exit(r.stderr.strip() or "could not set the time zone")
+    print(f"Time zone: {zone}")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["get"] or len(sys.argv) == 1:
+        get()
+    elif sys.argv[1:2] == ["set"] and len(sys.argv) == 3 and re.fullmatch(r"[A-Za-z0-9_+\-/]+", sys.argv[2]):
+        set_zone(sys.argv[2])
+    else:
+        sys.exit(__doc__)

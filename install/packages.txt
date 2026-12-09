@@ -1,0 +1,65 @@
+# Act I — packages for every machine (explicitly installed on the reference T8 Plus).
+# GPU/CPU specific packages: packages-intel.txt, packages-amd.txt.
+alsa-utils
+base
+base-devel
+bluez
+bluez-utils
+# root filesystem of installed boxes (act1-install: btrfs subvolumes)
+btrfs-progs
+drm-info
+efibootmgr
+ffmpeg
+flatpak
+foot
+git
+grim
+hyprland
+inetutils
+inter-font
+jq
+kodi-addon-inputstream-adaptive
+kodi-eventclients
+kodi-gles
+libva-utils
+linux
+linux-firmware
+mesa
+mesa-utils
+mkinitcpio
+moonlight-qt
+networkmanager
+noto-fonts
+noto-fonts-emoji
+openssh
+pipewire
+pipewire-alsa
+pipewire-pulse
+python-dbus
+quickshell
+rtkit
+sof-firmware
+sudo
+sysstat
+ttf-dejavu
+ttf-material-symbols-variable
+unzip
+usbutils
+v4l-utils
+vulkan-headers
+vulkan-tools
+wireplumber
+wpa_supplicant
+wtype
+x265
+xdg-desktop-portal-gtk
+xdg-desktop-portal-hyprland
+zram-generator
+plymouth
+python-pillow
+librsvg
+python-gobject
+# Control TV Volume with Volume Keys: Act I's build of pkg/python-bscpylgtv (~/act1-build/pkgs)
+python-bscpylgtv
+# Experimental Kernel (Settings → Device Settings): CachyOS, x86-64-v3 CPUs only
+linux-cachyos-rc

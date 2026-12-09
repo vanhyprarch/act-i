@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → Experimental Kernel.
+
+    act1-kernel status            JSON: running kernel, standard / experimental versions,
+                                  which one starts next time
+    act1-kernel use experimental  start the experimental kernel from the next boot on
+    act1-kernel use standard      back to the standard Arch kernel
+
+The experimental kernel is CachyOS's linux-cachyos-rc (a release candidate of
+the next Linux version, e.g. 7.4-rc4 for HDMI VRR/ALLM on AMD), installed as a
+plain package next to Arch's `linux` (no CachyOS repositories). Its boot entry
+(act1-experimental.conf) is a copy of the standard entry with the other kernel
+and initramfs; the choice is the `default` line of systemd-boot's loader.conf.
+The standard entry always stays in the boot menu (3 s at power on) as a fallback.
+Needs root for /boot: re-runs itself with sudo.
+"""
+import glob, json, os, re, subprocess, sys
+
+BOOT = "/boot"
+LOADER = f"{BOOT}/loader/loader.conf"
+ENTRIES = f"{BOOT}/loader/entries"
+EXP_PKG = "linux-cachyos-rc"
+EXP_ENTRY = "act1-experimental.conf"
+EXP_KERNEL, EXP_INITRD = "/vmlinuz-linux-cachyos-rc", "/initramfs-linux-cachyos-rc.img"
+
+
+def pkg_version(name):
+    r = subprocess.run(["pacman", "-Q", name], capture_output=True, text=True)
+    return r.stdout.split()[1] if r.returncode == 0 else ""
+
+
+def pretty(name, version):
+    """linux 7.3.6.arch1-1 -> Linux 7.3.6 ; linux-cachyos-rc 7.4.rc4-1 -> Linux 7.4-rc4"""
+    if not version:
+        return ""
+    v = version.split("-")[0]
+    v = re.sub(r"\.arch\d+$", "", v).replace(".rc", "-rc")
+    return f"Linux {v}"
+
+
+def read_entry(path):
+    lines = []
+    for line in open(path):
+        m = re.match(r"\s*(\S+)\s+(.*?)\s*$", line)
+        if m and not line.lstrip().startswith("#"):
+            lines.append((m.group(1), m.group(2)))
+    return lines
+
+
+def standard_entry():
+    """The entry booting Arch's /vmlinuz-linux (act1.conf on Act I installs)."""
+    for path in sorted(glob.glob(f"{ENTRIES}/*.conf")):
+        if os.path.basename(path).startswith("act1-experimental"):
+            continue
+        if ("linux", "/vmlinuz-linux") in read_entry(path):
+            return path
+    return None
+
+
+def loader_default():
+    try:
+        for line in open(LOADER):
+            m = re.match(r"\s*default\s+(\S+)", line)
+            if m:
+                return m.group(1)
+    except OSError:
+        pass
+    return ""
+
+
+def set_loader_default(entry_id):
+    try:
+        lines = open(LOADER).read().splitlines()
+    except OSError:
+        lines = []
+    lines = [l for l in lines if not re.match(r"\s*default\s", l)]
+    lines.insert(0, f"default {entry_id}")
+    write(LOADER, "\n".join(lines) + "\n")
+    # An EFI variable set by `bootctl set-default` would override loader.conf.
+    subprocess.run(["bootctl", "set-default", ""], capture_output=True)
+
+
+def write(path, text):
+    tmp = path + ".act1tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def make_experimental_entry(std):
+    title = f"Act I (experimental kernel: {pretty(EXP_PKG, pkg_version(EXP_PKG))})"
+    out = [f"title   {title}"]
+    for key, value in read_entry(std):
+        if key == "linux":
+            out.append(f"linux   {EXP_KERNEL}")
+        elif key == "initrd" and re.match(r"/initramfs-linux(-fallback)?\.img$", value):
+            out.append(f"initrd  {EXP_INITRD}")
+        elif key in ("initrd", "options"):
+            out.append(f"{key:<7} {value}")       # microcode images, kernel command line
+    write(f"{ENTRIES}/{EXP_ENTRY}", "\n".join(out) + "\n")
+
+
+def status():
+    std = standard_entry()
+    exp_installed = bool(pkg_version(EXP_PKG)) and os.path.exists(BOOT + EXP_KERNEL)
+    default = loader_default()
+    running = os.uname().release
+    return {
+        "running": running,
+        "running_experimental": "cachyos" in running,
+        "standard": pretty("linux", pkg_version("linux")),
+        "experimental": pretty(EXP_PKG, pkg_version(EXP_PKG)) if exp_installed else "",
+        "next": "experimental" if default.startswith("act1-experimental") else "standard",
+        "standard_entry": os.path.basename(std) if std else "",
+    }
+
+
+def use(which):
+    std = standard_entry()
+    if not std:
+        sys.exit("standard boot entry (linux /vmlinuz-linux) not found")
+    if which == "experimental":
+        if not status()["experimental"]:
+            sys.exit(f"the experimental kernel ({EXP_PKG}) is not installed")
+        make_experimental_entry(std)
+        set_loader_default(EXP_ENTRY)
+    else:
+        set_loader_default(os.path.basename(std))
+    print(f"next start: {which} kernel")
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        os.execvp("sudo", ["sudo", "-n", os.path.realpath(argv[0])] + argv[1:])
+    if argv[1:] in ([], ["status"]):
+        print(json.dumps(status()))
+    elif len(argv) == 3 and argv[1] == "use" and argv[2] in ("experimental", "standard"):
+        use(argv[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

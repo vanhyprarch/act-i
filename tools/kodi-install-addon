@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Act I — install a Kodi add-on (with its dependencies) into the running Kodi.
+#   kodi-install-addon ADDON_ID [REPOSITORY_ZIP_URL]
+# Without a URL the add-on comes from Kodi's official repository. With one, that
+# third-party repository is added first (unpacked into $KODI_DATA/addons) and
+# Kodi is allowed to take updates from any repository (addons.updatemode=1):
+# Kodi installs from its official repository when both have the add-on (e.g.
+# PlexMod: official 1.0.6, broken on Python 3.14; author's repository 1.17.x),
+# then updates it from the newer one.
+# Needs: kodi-eventclients (kodi-send), Kodi JSON-RPC enabled (tools/kodi-settings.py),
+# KODI_DATA = data folder of the running Kodi (default ~/.kodi-jellyfin).
+set -eu
+id=${1:?usage: kodi-install-addon ADDON_ID [REPOSITORY_ZIP_URL]}
+repo_url=${2:-}
+KODI_DATA=${KODI_DATA:-$HOME/.kodi-jellyfin}
+rpc() { curl -s -u kodi:act1 -H 'Content-Type: application/json' -d "$1" http://127.0.0.1:8080/jsonrpc; }
+installed() {
+    rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Addons.GetAddonDetails\",\"params\":{\"addonid\":\"$1\",\"properties\":[\"enabled\"]}}" \
+        | grep -q '"enabled":true'
+}
+pgrep -x kodi.bin >/dev/null || { echo "Kodi is not running" >&2; exit 1; }
+installed "$id" && { echo "$id already installed"; exit 0; }
+
+if [[ -n "$repo_url" ]]; then
+    tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+    curl -sSL --retry 3 --max-time 120 -o "$tmp/repo.zip" "$repo_url"
+    repo_id=$(unzip -Z1 "$tmp/repo.zip" | head -1 | cut -d/ -f1)
+    unzip -oq "$tmp/repo.zip" -d "$KODI_DATA/addons/"
+    kodi-send --action="UpdateLocalAddons" >/dev/null; sleep 4
+    rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Addons.SetAddonEnabled\",\"params\":{\"addonid\":\"$repo_id\",\"enabled\":true}}" >/dev/null
+fi
+kodi-send --action="UpdateAddonRepos" >/dev/null; sleep 20
+
+# InstallAddon asks for confirmation: focus "Yes" and select it.
+kodi-send --action="InstallAddon($id)" >/dev/null; sleep 3
+rpc '{"jsonrpc":"2.0","id":1,"method":"Input.Right"}' >/dev/null; sleep 1
+rpc '{"jsonrpc":"2.0","id":1,"method":"Input.Select"}' >/dev/null
+version() { python3 -c 'import sys, xml.etree.ElementTree as E; print(E.parse(sys.argv[1]).getroot().get("version"))' "$KODI_DATA/addons/$id/addon.xml" 2>/dev/null; }
+ok=
+for _ in $(seq 90); do
+    installed "$id" && { ok=1; break; }
+    sleep 2
+done
+[[ -n "$ok" ]] || { echo "$id: install did not complete" >&2; exit 1; }
+echo "$id $(version) installed"
+if [[ -n "$repo_url" ]]; then
+    rpc '{"jsonrpc":"2.0","id":1,"method":"Settings.SetSettingValue","params":{"setting":"addons.updatemode","value":1}}' >/dev/null
+    first=$(version)
+    kodi-send --action="UpdateAddonRepos" >/dev/null
+    for _ in $(seq 45); do
+        sleep 2
+        [[ "$(version)" != "$first" ]] && { echo "$id updated to $(version)"; break; }
+    done
+fi

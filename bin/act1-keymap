@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Act I — print the system keyboard (as configured with localectl / the
+# installer) as XKB values, one KEY=value per line:
+#   LAYOUT=it  MODEL=pc105  VARIANT=  OPTIONS=terminate:ctrl_alt_bksp
+# Sources, in order: XKB* keys in /etc/vconsole.conf (systemd-localed),
+# /etc/X11/xorg.conf.d/00-keyboard.conf, console KEYMAP mapped through
+# systemd's kbd-model-map, then "us".
+layout="" model="" variant="" options=""
+
+if [[ -r /etc/vconsole.conf ]]; then
+    while IFS='=' read -r k v; do
+        v=${v//\"/}
+        case "$k" in
+            XKBLAYOUT) layout=$v ;; XKBMODEL) model=$v ;;
+            XKBVARIANT) variant=$v ;; XKBOPTIONS) options=$v ;;
+            KEYMAP) keymap=$v ;;
+        esac
+    done < /etc/vconsole.conf
+fi
+
+xorg=/etc/X11/xorg.conf.d/00-keyboard.conf
+if [[ -z "$layout" && -r "$xorg" ]]; then
+    get() { sed -nE "s/^\s*Option\s+\"$1\"\s+\"([^\"]*)\".*/\1/p" "$xorg" | head -1; }
+    layout=$(get XkbLayout); model=$(get XkbModel)
+    variant=$(get XkbVariant); options=$(get XkbOptions)
+fi
+
+map=/usr/share/systemd/kbd-model-map
+if [[ -z "$layout" && -n "${keymap:-}" && -r "$map" ]]; then
+    read -r _ layout model variant options _ < <(awk -v k="$keymap" '$1 == k' "$map")
+    [[ "$variant" == "-" ]] && variant=""
+    [[ "$options" == "-" ]] && options=""
+fi
+
+echo "LAYOUT=${layout:-us}"
+echo "MODEL=${model}"
+echo "VARIANT=${variant}"
+echo "OPTIONS=${options}"

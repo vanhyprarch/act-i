@@ -1,0 +1,27 @@
+# Act I boot splash (Plymouth script theme). Images: tools/act1-splash-images.
+# The background fills the screen; the logo + "Act I" (mark.png, drawn for a
+# 3840x2160 screen) keeps its proportions and sits a little above the centre,
+# like on the 4K design. No progress bar, no messages.
+
+sw = Window.GetWidth();
+sh = Window.GetHeight();
+
+if (sw > 2560)
+    bg_image = Image("background-3840.png");
+else
+    bg_image = Image("background-1920.png");
+bg = Sprite(bg_image.Scale(sw, sh));
+bg.SetPosition(0, 0, -100);
+
+f = sh / 2160;
+if (sw / 3840 < f)
+    f = sw / 3840;
+mark_image = Image("mark.png");
+mark_image = mark_image.Scale(Math.Int(mark_image.GetWidth() * f), Math.Int(mark_image.GetHeight() * f));
+mark = Sprite(mark_image);
+mark.SetPosition(Math.Int((sw - mark_image.GetWidth()) / 2),
+                 Math.Int(sh / 2 - mark_image.GetHeight() / 2 - 40 * f), 0);
+
+# Nothing to show for messages / passwords (no disk encryption on Act I).
+fun noop () { }
+Plymouth.SetMessageFunction(noop);

@@ -1,0 +1,6 @@
+[Unit]
+Description=Act I: apply the system keyboard layout to Hyprland and Kodi
+
+[Service]
+Type=oneshot
+ExecStart=%h/act1/bin/act1-keymap-sync

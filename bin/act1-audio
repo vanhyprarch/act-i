@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""Act I — audio output for everything (menu, Moonlight, Jellyfin, Plex): which
+output, what it accepts, and the channel setting chosen in the menu.
+
+    act1-audio caps              JSON for the menu: the outputs, the selected one and
+                                 what it accepts (also cached for Kodi/Moonlight)
+    act1-audio select OUTPUT_ID  use this output (from `caps`) for all of Act I
+    act1-audio set LAYOUT        save the channel choice (auto | 2.0 | 5.1 | 7.1) and apply
+    act1-audio spdif CODEC on|off  what the S/PDIF receiver decodes (CODEC: ac3 | dts)
+    act1-audio apply             PipeWire profile of the selected output for the setting
+    act1-audio moonlight         write Moonlight's audio setting (Moonlight not running)
+    act1-audio kodi              print Kodi settings (id=value per line) for kodi-settings.py
+    act1-audio volume            JSON for the menu: system volume (0-100), muted, the two switches
+    act1-audio volume N          set the system volume to N % (0-100; refused while kept at 100%)
+    act1-audio keep system|kodi [on|off]   print / set "Keep System (Kodi) Volume at 100%"
+    act1-audio full-volume       system volume to 100% and unmuted if kept (exit 1: PipeWire
+                                 not ready, act1-session retries); nothing if not kept
+
+Outputs come from the sound cards' PipeWire profiles, in three kinds:
+  hdmi   HDMI/DisplayPort to a TV or receiver: PCM channels and bitstream formats
+         from what the sink declares (ELD), all passthrough formats possible;
+  spdif  S/PDIF (optical/coaxial): PCM stereo, plus Dolby Digital / DTS passthrough
+         as set in the menu (S/PDIF has no way to declare it);
+  pcm    analog, USB DACs/interfaces: PCM only, channels from the card's profiles.
+The selected output is PipeWire's default sink (WirePlumber remembers it and falls
+back to another output, e.g. the TV, when it disappears). Kodi plays to the same
+card directly through ALSA (needed for passthrough; PipeWire is stopped meanwhile).
+
+Volume: Act I leaves the volume to the TV / amplifier. "Keep System Volume at 100%"
+(default on): act1-session puts PipeWire's default output back to 100% at every menu
+start. "Keep Kodi Volume at 100%" (default on): Kodi starts at 100% and its volume
+keys do nothing (act1-session). WirePlumber's volume for outputs it has never seen is
+100% in any case (config/wireplumber/…/52-act1-full-volume.conf; its own default is 40%).
+
+Menu settings live in ~/.config/act1/settings.conf (not part of the repository).
+HDMI capabilities are only valid while something drives the display, and PipeWire
+is stopped while Kodi runs, so `caps`/`apply` cache the result in
+$XDG_RUNTIME_DIR/act1/audio-caps.json for Kodi/Moonlight.
+"""
+import glob, json, os, re, subprocess, sys
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+RUN_DIR = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "act1")
+CACHE = os.path.join(RUN_DIR, "audio-caps.json")
+MOONLIGHT_CONF = os.path.join(HOME, ".config/Moonlight Game Streaming Project/Moonlight.conf")
+
+LAYOUTS = {"2.0": 2, "5.1": 6, "7.1": 8}                  # layout -> LPCM channels
+# PipeWire output profile per kind and layout ("-extraN" is added for HDMI port N)
+PW_PROFILE = {
+    "hdmi":  {"2.0": "hdmi-stereo", "5.1": "hdmi-surround", "7.1": "hdmi-surround71"},
+    "spdif": {"2.0": "iec958-stereo"},
+    "pcm":   {"2.0": "analog-stereo", "5.1": "analog-surround-51", "7.1": "analog-surround-71"},
+}
+MOONLIGHT_AUDIOCFG = {"2.0": 0, "5.1": 1, "7.1": 2}        # Moonlight: stereo, 5.1, 7.1
+KODI_CHANNELS = {"2.0": 1, "5.1": 8, "7.1": 10}            # Kodi audiooutput.channels
+# ELD coding types -> Kodi passthrough setting names
+CODECS = {"AC-3": "ac3", "E-AC-3": "eac3", "DTS": "dts", "DTS-HD": "dtshd", "MLP": "truehd"}
+KODI_PT = ["ac3", "eac3", "dts", "truehd", "dtshd"]
+SPDIF_DEFAULTS = {"ac3": "on", "dts": "off"}               # Dolby Digital: nearly universal
+KEEP = {"system": "AUDIO_KEEP_SYSTEM_VOLUME", "kodi": "AUDIO_KEEP_KODI_VOLUME"}   # default on
+
+
+def run(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(key, value):
+    s = read_settings()
+    s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def spdif_codecs():
+    s = read_settings()
+    return [c for c in ("ac3", "dts")
+            if s.get(f"SPDIF_{c.upper()}", SPDIF_DEFAULTS[c]) == "on"]
+
+
+# ---------------------------------------------------------------- HDMI (ELD)
+
+def connected_hdmi():
+    """(card number, card id, DEV index) of the HDMI PCM whose jack is on."""
+    for cardp in sorted(glob.glob("/proc/asound/card[0-9]*")):
+        n = cardp.rsplit("card", 1)[1]
+        try:
+            cid = open(f"{cardp}/id").read().strip()
+        except OSError:
+            continue
+        jacks = sorted((int(p), numid) for numid, p in re.findall(
+            r"numid=(\d+),iface=CARD,name='HDMI/DP,pcm=(\d+) Jack'", run("amixer", "-c", n, "controls")))
+        for dev, (_, numid) in enumerate(jacks):
+            if ": values=on" in run("amixer", "-c", n, "cget", f"numid={numid}"):
+                return int(n), cid, dev
+    return None
+
+
+def parse_eld(card):
+    """Monitor name, max LPCM channels and bitstream codecs from the ELD."""
+    for path in sorted(glob.glob(f"/proc/asound/card{card}/eld#*")):
+        txt = open(path).read()
+        if not re.search(r"monitor_present\s+1", txt) or not re.search(r"eld_valid\s+1", txt):
+            continue
+        name = (re.search(r"monitor_name\s+(.*)", txt) or [None, ""])[1].strip()
+        lpcm, codecs = 2, []
+        for i, kind in re.findall(r"sad(\d+)_coding_type\s+\[0x[0-9a-f]+\]\s+(\S+)", txt):
+            ch = int((re.search(rf"sad{i}_channels\s+(\d+)", txt) or [None, "2"])[1])
+            kind = kind.split("/")[0]
+            if kind == "LPCM":
+                lpcm = max(lpcm, ch)
+            elif kind in CODECS and CODECS[kind] not in codecs:
+                codecs.append(CODECS[kind])
+        return name, lpcm, codecs
+    return None
+
+
+# ---------------------------------------------------------------- outputs (PipeWire)
+
+def pw_json(*what):
+    try:
+        return json.loads(run("pactl", "-f", "json", "list", *what) or "[]")
+    except ValueError:
+        return []
+
+
+def profile_kind(name):
+    """'output:hdmi-surround-extra1' -> ('hdmi', 1, '5.1'); None for non-output profiles."""
+    m = re.match(r"output:([a-z0-9-]+?)(?:-extra(\d+))?(?:\+.*)?$", name)
+    if not m:
+        return None
+    base, extra = m.group(1), int(m.group(2) or 0)
+    for kind, table in PW_PROFILE.items():
+        for layout, prof in table.items():
+            if base == prof:
+                return kind, extra, layout
+    return None
+
+
+def outputs():
+    """All outputs of all cards: one per (card, kind, HDMI port), with its layouts."""
+    sinks = pw_json("sinks")
+    default = run("pactl", "get-default-sink").strip()
+    out = []
+    for card in pw_json("cards"):
+        props = card.get("properties", {})
+        try:
+            alsa_card = int(props.get("alsa.card", ""))
+        except ValueError:
+            continue
+        active = profile_kind(card.get("active_profile") or "")
+        found = {}
+        for pname, p in card.get("profiles", {}).items():
+            k = profile_kind(pname)
+            if not k or p.get("available") is False:
+                continue
+            kind, port, layout = k
+            o = found.setdefault((kind, port), {"layouts": set(), "profiles": {}})
+            o["layouts"].add(layout)
+            # prefer the plain output profile; else one with an input added
+            o["profiles"].setdefault(layout, pname)
+            if "+" not in pname:
+                o["profiles"][layout] = pname
+        cid = props.get("alsa.id") or str(alsa_card)
+        cname = props.get("alsa.card_name") or props.get("device.description") or cid
+        for (kind, port), o in sorted(found.items()):
+            sink = next((s for s in sinks if s.get("properties", {}).get("alsa.card") == str(alsa_card)
+                         and active and active[:2] == (kind, port)), None)
+            name = cname
+            if kind == "hdmi":
+                nick = (sink or {}).get("properties", {}).get("node.nick") if sink else ""
+                name = nick if nick and nick != cname else f"{cname} HDMI {port + 1}"
+            elif kind == "spdif":
+                name = f"{cname} · Digital (S/PDIF)"
+            out.append({
+                "id": f"{card['name']}|{kind}|{port}",
+                "card_name": card["name"], "card": alsa_card, "card_id": cid,
+                "kind": kind, "port": port, "name": name,
+                "layouts": [l for l in LAYOUTS if l in o["layouts"]],
+                "profiles": o["profiles"],
+                "selected": bool(sink and sink["name"] == default),
+                "kodi_device": {"hdmi": f"ALSA:hdmi:CARD={cid},DEV={port}",
+                                "spdif": f"ALSA:iec958:CARD={cid},DEV={port}",
+                                "pcm": f"ALSA:@:CARD={cid},DEV={port}"}[kind],
+            })
+    return out
+
+
+def effective(c):
+    """Layout actually used: the setting, limited to what the output accepts."""
+    want = c.get("setting", "auto")
+    layouts = c.get("layouts") or ["2.0"]
+    return want if want in layouts else layouts[-1]
+
+
+def caps(cache=True):
+    s = read_settings()
+    outs = outputs()
+    sel = next((o for o in outs if o["selected"]), None)
+    out = {"setting": s.get("AUDIO_CHANNELS", "auto"),
+           "outputs": [{k: o[k] for k in ("id", "name", "kind", "selected")} for o in outs],
+           "spdif": {c: c in spdif_codecs() for c in ("ac3", "dts")}}
+    if sel:
+        out.update(output={k: sel[k] for k in ("id", "name", "kind", "card", "card_id", "port",
+                                               "kodi_device", "card_name", "profiles")},
+                   kind=sel["kind"], name=sel["name"], layouts=sel["layouts"], codecs=[])
+        if sel["kind"] == "hdmi":
+            hd = connected_hdmi()
+            eld = parse_eld(sel["card"]) if hd and hd[0] == sel["card"] else None
+            if eld:
+                name, lpcm, codecs = eld
+                out.update(name=name or sel["name"], codecs=codecs, max_channels=lpcm,
+                           layouts=[l for l in sel["layouts"] if LAYOUTS[l] <= lpcm])
+            else:
+                out["layouts"] = ["2.0"]
+        elif sel["kind"] == "spdif":
+            out.update(layouts=["2.0"], codecs=spdif_codecs())
+        out["hdmi"] = sel["kind"] == "hdmi"      # (older readers)
+        out["effective"] = effective(out)
+    if cache and sel:
+        os.makedirs(RUN_DIR, exist_ok=True)
+        json.dump(out, open(CACHE, "w"))
+    return out
+
+
+def cached_caps():
+    try:
+        return json.load(open(CACHE))
+    except (OSError, ValueError):
+        return None
+
+
+def apply_pipewire(c):
+    """Profile for the selected output and layout; keep that output the default."""
+    o = c.get("output")
+    if not o:
+        return "no audio output"
+    lay = effective(c)
+    profile = o["profiles"].get(lay) or o["profiles"].get("2.0")
+    if not profile:
+        return f"{o['name']}: no profile for {lay}"
+    card = next((x for x in pw_json("cards") if x["name"] == o["card_name"]), None)
+    if card and card.get("active_profile") != profile:
+        run("pactl", "set-card-profile", o["card_name"], profile)
+        make_default(o)
+    return f"{c.get('name') or o['name']}: {lay} ({profile})"
+
+
+def make_default(o):
+    """Make the sink of output `o` (card + kind) PipeWire's default."""
+    kind_of = {"hdmi": "hdmi", "spdif": "iec958"}
+    for s in pw_json("sinks"):
+        p = s.get("properties", {})
+        path = p.get("api.alsa.path", "")
+        if p.get("alsa.card") != str(o["card"]):
+            continue
+        k = next((k for k, pre in kind_of.items() if path.startswith(pre)), "pcm")
+        if k == o["kind"]:
+            run("pactl", "set-default-sink", s["name"])
+            return True
+    return False
+
+
+def select(output_id):
+    o = next((x for x in outputs() if x["id"] == output_id), None)
+    if not o:
+        sys.exit(f"unknown output: {output_id}")
+    want = read_settings().get("AUDIO_CHANNELS", "auto")
+    lay = want if want in o["layouts"] else (o["layouts"] or ["2.0"])[-1]
+    if o["kind"] == "spdif":
+        lay = "2.0"
+    profile = o["profiles"].get(lay) or next(iter(o["profiles"].values()))
+    run("pactl", "set-card-profile", o["card_name"], profile)
+    # the sink appears once the profile is active
+    for _ in range(20):
+        if make_default(o):
+            break
+        subprocess.run(["sleep", "0.1"])
+    c = caps()
+    return apply_pipewire(c)
+
+
+# ---------------------------------------------------------------- apps
+
+def apply_moonlight(c):
+    lay = effective(c) if c else read_settings().get("AUDIO_CHANNELS", "2.0")
+    lay = lay if lay in MOONLIGHT_AUDIOCFG else "2.0"
+    try:
+        lines = open(MOONLIGHT_CONF).read().split("\n")
+    except FileNotFoundError:
+        return "Moonlight not configured yet"
+    val = f"audiocfg={MOONLIGHT_AUDIOCFG[lay]}"
+    if "[General]" not in lines:
+        lines[:0] = ["[General]"]
+    i = lines.index("[General]") + 1
+    j = i
+    while j < len(lines) and not lines[j].startswith("["):
+        j += 1
+    for k in range(i, j):
+        if lines[k].startswith("audiocfg="):
+            lines[k] = val
+            break
+    else:
+        lines.insert(i, val)
+    open(MOONLIGHT_CONF, "w").write("\n".join(lines))
+    return f"Moonlight audio: {lay}"
+
+
+def kodi_settings(c):
+    """Kodi's output device, channels for decoded audio, and passthrough: only for
+    formats the output accepts, and only if Settings → Multimedia Servers →
+    Passthrough is on."""
+    passthrough = read_settings().get("MEDIA_PASSTHROUGH", "on") != "off"
+    if not c or not c.get("output"):
+        # nothing cached: the TV's HDMI port as found by act1-ctl, if any
+        out = []
+        try:
+            dev = open(os.path.join(RUN_DIR, "kodi-audio")).read().strip()
+        except OSError:
+            dev = ""
+        if dev:
+            out += [f"audiooutput.audiodevice={dev}", f"audiooutput.passthroughdevice={dev}"]
+        return out + ([] if passthrough else ["audiooutput.passthrough=false"])
+    dev = c["output"]["kodi_device"]
+    codecs = c.get("codecs", []) if passthrough else []
+    out = [f"audiooutput.audiodevice={dev}",
+           f"audiooutput.passthroughdevice={dev}",
+           f"audiooutput.channels={KODI_CHANNELS[effective(c)]}",
+           f"audiooutput.passthrough={'true' if codecs else 'false'}"]
+    for k in KODI_PT:
+        on = k in codecs and (k != "dtshd" or "dts" in codecs)
+        out.append(f"audiooutput.{k}passthrough={'true' if on else 'false'}")
+    return out
+
+
+def keep(what):
+    return read_settings().get(KEEP[what], "on") != "off"
+
+
+def wpctl(*args):
+    try:
+        r = subprocess.run(["wpctl", *args], capture_output=True, text=True, timeout=5)
+        return r.stdout if r.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def volume():
+    """PipeWire's default output: {"volume": 0-100 or null, "muted": bool} + switches."""
+    out = wpctl("get-volume", "@DEFAULT_AUDIO_SINK@") or ""
+    m = re.search(r"Volume:\s*([\d.]+)", out)
+    return {"volume": round(float(m.group(1)) * 100) if m else None,
+            "muted": "[MUTED]" in out,
+            "keep_system": "on" if keep("system") else "off",
+            "keep_kodi": "on" if keep("kodi") else "off"}
+
+
+def set_volume(level):
+    """level 0-100 (unmutes); False if PipeWire did not take it."""
+    level = max(0, min(100, level))
+    return (wpctl("set-volume", "@DEFAULT_AUDIO_SINK@", f"{level / 100:.2f}") is not None and
+            wpctl("set-mute", "@DEFAULT_AUDIO_SINK@", "0") is not None)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "caps"
+    if cmd == "caps":
+        print(json.dumps(caps()))
+    elif cmd == "select" and len(argv) == 3:
+        print(select(argv[2]))
+    elif cmd == "set" and len(argv) == 3 and argv[2] in ("auto", *LAYOUTS):
+        write_setting("AUDIO_CHANNELS", argv[2])
+        print(apply_pipewire(caps()))
+    elif cmd == "spdif" and len(argv) == 4 and argv[2] in SPDIF_DEFAULTS and argv[3] in ("on", "off"):
+        write_setting(f"SPDIF_{argv[2].upper()}", argv[3])
+        caps()
+        print(f"S/PDIF {argv[2]}: {argv[3]}")
+    elif cmd == "apply":
+        c = caps()
+        print(apply_pipewire(c) if c.get("output") else "no audio output found (cache kept)")
+    elif cmd == "moonlight":
+        print(apply_moonlight(cached_caps()))
+    elif cmd == "kodi":
+        print("\n".join(kodi_settings(cached_caps())))
+    elif cmd == "volume" and len(argv) == 2:
+        print(json.dumps(volume()))
+    elif cmd == "volume" and len(argv) == 3 and argv[2].isdigit():
+        if keep("system"):
+            sys.exit("The system volume is kept at 100%")
+        if not set_volume(int(argv[2])):
+            sys.exit("No audio output")
+        print(f"Volume {min(100, int(argv[2]))}%")
+    elif cmd == "keep" and len(argv) == 3 and argv[2] in KEEP:
+        print("on" if keep(argv[2]) else "off")
+    elif cmd == "keep" and len(argv) == 4 and argv[2] in KEEP and argv[3] in ("on", "off"):
+        write_setting(KEEP[argv[2]], argv[3])
+        if argv[2] == "system" and argv[3] == "on":
+            set_volume(100)
+        print(f"Keep {argv[2].capitalize()} Volume at 100%: {argv[3].capitalize()}")
+    elif cmd == "full-volume" and len(argv) == 2:
+        if keep("system") and not set_volume(100):
+            sys.exit(1)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

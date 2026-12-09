@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# Act I — installer. ERASES a whole disk and installs Arch Linux + Act I.
+#
+# Runs as root from the Act I ISO (or any Arch system with arch-install-scripts).
+# Packages come from the offline Act I repository (exact versions tested on the
+# reference machine), so no network is needed.
+#
+# Interactive by default. Every answer can be preset in the environment
+# (unattended install when ACT1_YES=1):
+#   ACT1_KEYMAP     console keymap (asked first, from a list; default: us), switched
+#                   on at once so every answer below is typed with it. The X11
+#                   layout of the installed system is derived from it.
+#   ACT1_DISK       target disk, e.g. /dev/nvme0n1          (asked: number from a list)
+#   ACT1_HOSTNAME   default: acti
+#   ACT1_USER       default: acti
+#   ACT1_PASSWORD   (asked)
+#   ACT1_TIMEZONE   default: Europe/Rome
+#   ACT1_GPU        intel | amd | other   (default: detected)
+#   ACT1_CPU        intel | amd           (default: detected)
+#   ACT1_CMDLINE    extra kernel parameters
+#   ACT1_REPO       offline repository dir with act1.db  (default: /opt/act1-repo)
+#   ACT1_SRC        Act I git checkout to copy           (default: this repo)
+#   ACT1_YES=1      do not ask for confirmation
+set -euo pipefail
+
+here=$(dirname "$(readlink -f "$0")")
+ACT1_SRC=${ACT1_SRC:-$(readlink -f "$here/..")}
+ACT1_REPO=${ACT1_REPO:-/opt/act1-repo}
+MNT=/mnt/act1
+LOG=/tmp/act1-install.log
+
+say()  { printf '\n\e[1;36m==> %s\e[0m\n' "$*"; }
+die()  { printf '\n\e[1;31mERROR: %s\e[0m\n' "$*" >&2; exit 1; }
+ask() {  # ask VAR "question" default
+    local var=$1 q=$2 def=${3:-} ans
+    [[ -n "${!var:-}" ]] && return
+    read -r -p "$q${def:+ [$def]}: " ans
+    printf -v "$var" '%s' "${ans:-$def}"
+}
+
+[[ $EUID -eq 0 ]] || die "run as root"
+[[ -r "$ACT1_REPO/act1.db" ]] || die "offline repository not found: $ACT1_REPO/act1.db"
+[[ -d "$ACT1_SRC/.git" ]] || die "Act I repository not found: $ACT1_SRC"
+for t in pacstrap arch-chroot genfstab sgdisk mkfs.fat mkfs.btrfs btrfs git; do
+    command -v "$t" >/dev/null || die "missing tool: $t"
+done
+
+# ---- hardware -------------------------------------------------------------
+detect_gpu() {
+    local v d
+    for d in /sys/bus/pci/devices/*; do
+        [[ "$(cat "$d/class")" == 0x03* ]] || continue
+        v=$(cat "$d/vendor")
+        case "$v" in 0x8086) echo intel; return ;; 0x1002) echo amd; return ;; esac
+    done
+    echo other
+}
+detect_cpu() { grep -q -m1 GenuineIntel /proc/cpuinfo && echo intel || echo amd; }
+ACT1_GPU=${ACT1_GPU:-$(detect_gpu)}
+ACT1_CPU=${ACT1_CPU:-$(detect_cpu)}
+
+# ---- questions ------------------------------------------------------------
+echo
+echo "Act I installer — GPU: $ACT1_GPU, CPU: $ACT1_CPU"
+
+# Keyboard first: the ISO's console starts with the US layout, and disk, names and
+# password must be typed with the layout the installed system will use.
+LAYOUTS=("us:English (US)" "uk:English (UK)" "it:Italian" "de-latin1:German" "fr-latin1:French"
+         "es:Spanish" "la-latin1:Spanish (Latin America)" "pt-latin1:Portuguese"
+         "br-abnt2:Portuguese (Brazil)" "sg:Swiss German" "fr_CH:Swiss French"
+         "be-latin1:Belgian" "nl:Dutch" "dk:Danish" "fi:Finnish" "pl2:Polish")
+keymap_ok() { awk -v k="$1" '$1 == k { f = 1 } END { exit !f }' /usr/share/systemd/kbd-model-map; }
+if [[ -z "${ACT1_KEYMAP:-}" ]]; then
+    echo; echo "Keyboard layout:"
+    for i in "${!LAYOUTS[@]}"; do
+        printf '  %2d) %-30s %s\n' $((i + 1)) "${LAYOUTS[i]#*:}" "${LAYOUTS[i]%%:*}"
+    done
+    echo "  Or type the name of another console keymap (as in /usr/share/systemd/kbd-model-map)."
+    while :; do
+        read -r -p "Keyboard [1 = us]: " ans
+        ans=${ans:-1}
+        if [[ "$ans" =~ ^[0-9]+$ ]] && ((10#$ans >= 1 && 10#$ans <= ${#LAYOUTS[@]})); then
+            ACT1_KEYMAP=${LAYOUTS[10#$ans - 1]%%:*}
+        else
+            ACT1_KEYMAP=$ans
+        fi
+        keymap_ok "$ACT1_KEYMAP" && break
+        echo "Unknown layout: $ACT1_KEYMAP"
+    done
+fi
+keymap_ok "$ACT1_KEYMAP" || die "unknown keymap: $ACT1_KEYMAP (see /usr/share/systemd/kbd-model-map)"
+loadkeys "$ACT1_KEYMAP" 2>/dev/null ||
+    echo "Warning: could not switch this console to $ACT1_KEYMAP; answers are typed with the current layout."
+
+if [[ -z "${ACT1_DISK:-}" ]]; then
+    # Hide the stick we booted from: walk up from what holds the ISO (a partition,
+    # the whole stick, or Ventoy's /dev/mapper/ventoy on top of its partition) to the disk.
+    boot_dev=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || true)
+    boot_disk=${boot_dev:+$(lsblk -nsrpo NAME,TYPE "$boot_dev" 2>/dev/null | awk '$2 == "disk" {print $1; exit}')}
+    disks=$(lsblk -dpno NAME,SIZE,MODEL,TRAN | grep -vE '^/dev/(loop|sr|zram|fd)' |
+            { [[ -n "$boot_disk" ]] && grep -v "^$boot_disk " || cat; } || true)
+    [[ -n "$disks" ]] || die "no disk found to install on"
+    mapfile -t disk_list <<<"$disks"
+    echo; echo "Disks (the USB stick you booted from may be listed too: don't pick it):"
+    for i in "${!disk_list[@]}"; do printf '  %d) %s\n' $((i + 1)) "${disk_list[i]}"; done
+    while :; do
+        read -r -p "Disk to ERASE and install on (number): " ans
+        if [[ "$ans" =~ ^[0-9]+$ ]] && ((10#$ans >= 1 && 10#$ans <= ${#disk_list[@]})); then
+            ACT1_DISK=${disk_list[10#$ans - 1]%% *}
+            break
+        fi
+        echo "Type a number from 1 to ${#disk_list[@]}."
+    done
+fi
+[[ -b "$ACT1_DISK" ]] || die "not a block device: $ACT1_DISK"
+ask ACT1_HOSTNAME "Hostname" acti
+ask ACT1_USER     "User name" acti
+ask ACT1_TIMEZONE "Time zone" Europe/Rome
+if [[ -z "${ACT1_PASSWORD:-}" ]]; then
+    while :; do
+        read -r -s -p "Password for $ACT1_USER: " p1; echo
+        read -r -s -p "Repeat password: " p2; echo
+        [[ -n "$p1" && "$p1" == "$p2" ]] && { ACT1_PASSWORD=$p1; break; }
+        echo "Passwords empty or different, try again."
+    done
+fi
+[[ "$ACT1_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "invalid user name: $ACT1_USER"
+[[ -f "/usr/share/zoneinfo/$ACT1_TIMEZONE" ]] || die "unknown time zone: $ACT1_TIMEZONE"
+# console keymap -> X11 layout/model/variant/options (same table localectl uses)
+read -r _ XKB_LAYOUT XKB_MODEL XKB_VARIANT XKB_OPTIONS _ < <(
+    awk -v k="$ACT1_KEYMAP" '$1 == k { print; exit }' /usr/share/systemd/kbd-model-map)
+[[ "$XKB_VARIANT" == - ]] && XKB_VARIANT=""
+[[ "$XKB_OPTIONS" == - ]] && XKB_OPTIONS=""
+
+echo
+echo "  Disk:      $ACT1_DISK  ($(lsblk -dno SIZE,MODEL "$ACT1_DISK" | xargs))  — EVERYTHING ON IT WILL BE ERASED"
+echo "  Hostname:  $ACT1_HOSTNAME     User: $ACT1_USER"
+echo "  Keyboard:  $ACT1_KEYMAP (X11: $XKB_LAYOUT)     Time zone: $ACT1_TIMEZONE"
+echo "  Hardware:  GPU $ACT1_GPU, CPU $ACT1_CPU"
+if [[ "${ACT1_YES:-}" != 1 ]]; then
+    read -r -p "Type ERASE to continue: " c
+    [[ "$c" == ERASE ]] || die "aborted"
+fi
+
+exec > >(tee -a "$LOG") 2>&1
+
+# ---- disk -----------------------------------------------------------------
+say "Partitioning $ACT1_DISK (2 GiB EFI + root btrfs)"
+umount -R "$MNT" 2>/dev/null || true
+# Free anything still mounted from the target disk (earlier attempt, automount).
+pkill -f -- "--homedir $MNT/*/etc/pacman.d/gnupg" 2>/dev/null || true
+lsblk -lnpo MOUNTPOINTS "$ACT1_DISK" | { grep -v '^$' || true; } | sort -r | while read -r m; do
+    umount -R "$m" 2>/dev/null || umount -l "$m" || true
+done
+swapoff -a 2>/dev/null || true
+wipefs -af "$ACT1_DISK" >/dev/null
+sgdisk --zap-all "$ACT1_DISK" >/dev/null
+sgdisk -n1:0:+2G -t1:ef00 -c1:EFI -n2:0:0 -t2:8304 -c2:act1-root "$ACT1_DISK" >/dev/null
+partprobe "$ACT1_DISK" 2>/dev/null || true
+udevadm settle
+part() { lsblk -lnpo NAME,TYPE "$ACT1_DISK" | awk '$2 == "part" { print $1 }' | sed -n "${1}p"; }
+ESP=$(part 1); ROOT=$(part 2)
+[[ -b "$ESP" && -b "$ROOT" ]] || die "partitions not found"
+mkfs.fat -F 32 -n EFI "$ESP" >/dev/null
+# Root: btrfs, so a future update can snapshot the system and go back to it.
+#   @     /                     the system, /home included (a rollback brings back a
+#                               consistent whole: Kodi's databases match its version)
+#   @log  /var/log              kept across a rollback
+#   @pkg  /var/cache/pacman/pkg not worth snapshotting
+# The EFI partition (/boot: kernels, initramfs, boot entries) is not in the snapshots;
+# 2 GiB leaves room for a previous version's kernels next to the current ones.
+mkfs.btrfs -q -f -L act1-root "$ROOT"
+mount --mkdir "$ROOT" "$MNT"
+for sv in @ @log @pkg; do btrfs -q subvolume create "$MNT/$sv"; done
+umount "$MNT"
+BTRFS_OPTS=noatime,compress=zstd:1
+mount --mkdir -o "$BTRFS_OPTS,subvol=@" "$ROOT" "$MNT"
+mount --mkdir -o "$BTRFS_OPTS,subvol=@log" "$ROOT" "$MNT/var/log"
+mount --mkdir -o "$BTRFS_OPTS,subvol=@pkg" "$ROOT" "$MNT/var/cache/pacman/pkg"
+mount --mkdir -o fmask=0077,dmask=0077 "$ESP" "$MNT/boot"
+
+# ---- packages -------------------------------------------------------------
+say "Installing packages from the offline repository"
+pkglist() { grep -vE '^\s*(#|$)' "$here/$1"; }
+pkgs=$(pkglist packages.txt)
+case "$ACT1_GPU" in
+    intel) pkgs+=" intel-media-driver vulkan-intel intel-gpu-tools" ;;
+    amd)   pkgs+=" vulkan-radeon" ;;
+esac
+pkgs+=" ${ACT1_CPU}-ucode"
+# Experimental Kernel (CachyOS build for x86-64-v3): only on CPUs that can run it
+if ! grep -qw avx2 /proc/cpuinfo || ! grep -qw bmi2 /proc/cpuinfo || ! grep -qw fma /proc/cpuinfo; then
+    pkgs=$(sed 's/\blinux-cachyos-rc\b//' <<<"$pkgs")
+fi
+conf=$(mktemp)
+cat >"$conf" <<EOF
+[options]
+Architecture = x86_64 x86_64_v3
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+ParallelDownloads = 5
+
+[act1]
+# Act I's own packages (kodi-gles with Act I's patches) are not signed; the stick's
+# repository was checked when it was built (Arch packages: their signatures; the
+# CachyOS kernel: CachyOS's key).
+SigLevel = Optional TrustAll
+Server = file://$ACT1_REPO
+EOF
+# shellcheck disable=SC2086
+pacstrap -C "$conf" -K "$MNT" $pkgs
+rm -f "$conf"
+
+say "Writing system configuration"
+genfstab -U "$MNT" >>"$MNT/etc/fstab"
+
+# pacman: normal Arch repositories from now on, Act I's tested stack pinned.
+pinned=$(sed -n 's/^ *IgnorePkg *= *//p' "$ACT1_SRC/config/pacman/README.md" | head -1)
+[[ -n "$pinned" ]] || pinned="hyprland aquamarine hyprcursor hyprgraphics hyprland-guiutils hyprlang hyprtoolkit hyprutils hyprwire xdg-desktop-portal-hyprland quickshell qt6-base qt6-declarative qt6-svg qt6-wayland qt6-translations"
+sed -i -e "s/^#\?IgnorePkg *=.*/IgnorePkg   = $pinned/" \
+       -e 's/^#Color/Color/' -e 's/^#\?ParallelDownloads.*/ParallelDownloads = 5/' "$MNT/etc/pacman.conf"
+if grep -q '^Server' /etc/pacman.d/mirrorlist 2>/dev/null; then
+    cp /etc/pacman.d/mirrorlist "$MNT/etc/pacman.d/mirrorlist"
+else
+    sed -i 's/^#\(Server = https:\/\/geo.mirror.pkgbuild.com\)/\1/' "$MNT/etc/pacman.d/mirrorlist"
+fi
+
+root_partuuid=$(blkid -s PARTUUID -o value "$ROOT")
+cmdline="root=PARTUUID=$root_partuuid rw rootfstype=btrfs rootflags=subvol=@ zswap.enabled=0"
+# AMD: enable HDMI 2.1 FRL (4K120); off by default before Linux 7.4.
+# Module parameter is "dcfeaturemask" (no underscores): default 0x2 + DC_FRL_MASK 0x400.
+[[ "$ACT1_GPU" == amd ]] && cmdline+=" amdgpu.dcfeaturemask=0x402"
+cmdline+="${ACT1_CMDLINE:+ $ACT1_CMDLINE}"
+
+# From the ISO's live system: the Flatpak apps shipped with Act I (YouTube = VacuumTube,
+# with its runtimes; no user data: that lives in ~/.var) and the Kodi add-ons (zips).
+if [[ -d /run/archiso && -d /var/lib/flatpak/app ]]; then
+    mkdir -p "$MNT/var/lib/flatpak" && cp -a /var/lib/flatpak/. "$MNT/var/lib/flatpak/"
+fi
+if [[ -d /usr/local/share/act1/kodi-addons ]]; then
+    mkdir -p "$MNT/usr/local/share/act1" && cp -a /usr/local/share/act1/kodi-addons "$MNT/usr/local/share/act1/"
+fi
+
+# Act I itself (git checkout, so it can be updated later)
+git clone -q "$ACT1_SRC" "$MNT/home/.act1-tmp"
+git -C "$MNT/home/.act1-tmp" remote remove origin   # the source path won't exist there
+
+arch-chroot "$MNT" /usr/bin/env \
+    A_USER="$ACT1_USER" A_PASS="$ACT1_PASSWORD" A_HOST="$ACT1_HOSTNAME" \
+    A_TZ="$ACT1_TIMEZONE" A_KEYMAP="$ACT1_KEYMAP" A_XKB_LAYOUT="$XKB_LAYOUT" \
+    A_XKB_MODEL="$XKB_MODEL" A_XKB_VARIANT="$XKB_VARIANT" A_XKB_OPTIONS="$XKB_OPTIONS" \
+    A_CMDLINE="$cmdline" \
+    bash -euo pipefail -s <<'CHROOT'
+# ---- base system ----
+ln -sf "/usr/share/zoneinfo/$A_TZ" /etc/localtime
+hwclock --systohc 2>/dev/null || true
+sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+locale-gen >/dev/null
+echo "LANG=en_US.UTF-8" >/etc/locale.conf
+cat >/etc/vconsole.conf <<EOF
+KEYMAP=$A_KEYMAP
+XKBLAYOUT=$A_XKB_LAYOUT
+XKBMODEL=$A_XKB_MODEL
+XKBVARIANT=$A_XKB_VARIANT
+XKBOPTIONS=$A_XKB_OPTIONS
+EOF
+echo "$A_HOST" >/etc/hostname
+cat >/etc/hosts <<EOF
+127.0.0.1 localhost
+::1       localhost
+127.0.1.1 $A_HOST
+EOF
+printf '[zram0]\ncompression-algorithm = zstd\n' >/etc/systemd/zram-generator.conf
+
+# ---- user, Act I system files, services, user configuration (shared with the live ISO) ----
+bash /home/.act1-tmp/install/act1-setup "$A_USER" /home/.act1-tmp
+echo "$A_USER:$A_PASS" | chpasswd
+H=/home/$A_USER
+mkdir -p /etc/systemd/system/getty@tty1.service.d
+cat >/etc/systemd/system/getty@tty1.service.d/autologin.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty -o '-p -f -- \\\\u' --noclear --autologin $A_USER %I \$TERM
+EOF
+
+# ---- boot ----
+mkinitcpio -P >/dev/null 2>&1   # again: vconsole.conf now exists (keymap hook)
+bootctl install --no-variables >/dev/null   # firmware entry: added outside the chroot
+cat >/boot/loader/loader.conf <<EOF
+default act1.conf
+timeout 3
+EOF
+cat >/boot/loader/entries/act1.conf <<EOF
+title   Act I (Arch Linux)
+linux   /vmlinuz-linux
+initrd  /initramfs-linux.img
+options $A_CMDLINE
+EOF
+# Boot splash, hidden boot menu (hold Space at power on), quiet kernel; rebuilds the initramfs.
+$H/act1/install/act1-boot-splash $A_USER
+CHROOT
+
+# UEFI boot entry (only from the live ISO: never touch the firmware of a
+# machine that merely builds/tests an image). \EFI\BOOT\BOOTX64.EFI is the fallback.
+if [[ -d /run/archiso && -d /sys/firmware/efi/efivars ]]; then
+    say "Adding \"Act I\" to the UEFI boot menu"
+    efibootmgr -q --create --disk "$ACT1_DISK" --part 1 --label "Act I" \
+        --loader '\EFI\systemd\systemd-bootx64.efi' || echo "warning: efibootmgr failed (fallback loader still works)"
+fi
+
+sync
+# pacman-key leaves a gpg-agent running on the new system's keyring.
+gpgconf --homedir "$MNT/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
+pkill -f -- "--homedir $MNT/*/etc/pacman.d/gnupg" 2>/dev/null || true
+umount -R "$MNT"
+say "Done. Log: $LOG"
+echo "Remove the USB stick and reboot. On first boot Act I starts on the TV."
+echo "Then sign in to Jellyfin / Plex from their tiles, and pair Moonlight with your PC."

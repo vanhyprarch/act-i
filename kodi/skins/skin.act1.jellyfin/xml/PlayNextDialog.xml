@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I: "Play the next episode?" — replaces JellyCon's own PlayNextDialog.xml (a small
+     bar at the top). JellyCon opens it when an episode ends or is stopped past 90%; Kodi
+     takes a dialog's XML from the current skin first, so JellyCon itself is unchanged.
+     JellyCon's control IDs: 3011 series name, 3012 "Episode NN - (Title)" (labels it
+     fills), 3013 play the next episode, 3014 close (back to the title page). -->
+<window type="dialog">
+	<defaultcontrol always="true">3013</defaultcontrol>
+	<zorder>2</zorder>
+	<animation effect="fade" start="0" end="100" time="200">WindowOpen</animation>
+	<animation effect="fade" start="100" end="0" time="150">WindowClose</animation>
+	<coordinates>
+		<left>0</left>
+		<top>0</top>
+	</coordinates>
+	<controls>
+		<!-- dim the title page behind -->
+		<control type="image">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+			<texture colordiffuse="B3000000">special://skin/act1media/white.png</texture>
+		</control>
+		<control type="group">
+			<left>385</left>
+			<top>300</top>
+			<control type="image">
+				<width>1150</width>
+				<height>480</height>
+				<texture border="20" colordiffuse="FF202020">special://skin/act1media/round.png</texture>
+			</control>
+			<control type="label">
+				<top>55</top>
+				<width>1150</width>
+				<height>70</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font45_title</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<label>Play the next episode?</label>
+			</control>
+			<control type="label" id="3011">
+				<left>40</left>
+				<top>150</top>
+				<width>1070</width>
+				<height>56</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font37</font>
+				<textcolor>FFFFFFFF</textcolor>
+			</control>
+			<control type="label" id="3012">
+				<left>40</left>
+				<top>210</top>
+				<width>1070</width>
+				<height>50</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font27</font>
+				<textcolor>B3FFFFFF</textcolor>
+			</control>
+			<control type="button" id="3013">
+				<left>125</left>
+				<top>320</top>
+				<width>420</width>
+				<height>96</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font37</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="FF3A3A3A">special://skin/act1media/round.png</texturenofocus>
+				<label>Play</label>
+				<onright>3014</onright>
+			</control>
+			<control type="button" id="3014">
+				<left>605</left>
+				<top>320</top>
+				<width>420</width>
+				<height>96</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font37</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="FF3A3A3A">special://skin/act1media/round.png</texturenofocus>
+				<label>Cancel</label>
+				<onleft>3013</onleft>
+			</control>
+		</control>
+	</controls>
+</window>

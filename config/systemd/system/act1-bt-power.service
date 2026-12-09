@@ -1,0 +1,28 @@
+# Act I — Bluetooth Power Saving off: write the adapters' link policy without sniff
+# whenever one comes on (see bin/act1-bt-power). Does nothing while the setting is on.
+# Installed by install/act1-setup:
+#   /usr/local/lib/act1/act1-bt-power (a copy: root does not run files from $HOME)
+# After changing bin/act1-bt-power on a running box:
+#   sudo install -Dm755 ~/act1/bin/act1-bt-power -t /usr/local/lib/act1/
+#   sudo systemctl restart act1-bt-power
+[Unit]
+Description=Act I: Bluetooth power saving setting (adapter link policy)
+After=bluetooth.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/act1/act1-bt-power watch
+Restart=on-failure
+RestartSec=5
+# Bluetooth sockets only (mgmt events, HCI commands); reads /etc/act1/bluetooth.conf.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_BLUETOOTH AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

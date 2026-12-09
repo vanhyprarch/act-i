@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Act I — play a file in Kodi via JSON-RPC and report what goes out on HDMI.
+# usage: kodi-playtest <file> [seconds]
+set -u
+FILE=$(realpath "$1"); SECS=${2:-8}
+rpc() { curl -s -u kodi:act1 -H 'Content-Type: application/json' -d "$1" http://127.0.0.1:8080/jsonrpc; }
+
+echo 0x4 | sudo tee /sys/module/drm/parameters/debug >/dev/null
+sudo dmesg -C
+rpc "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Player.Open\",\"params\":{\"item\":{\"file\":\"$FILE\"}}}" >/dev/null
+sleep "$SECS"
+echo 0 | sudo tee /sys/module/drm/parameters/debug >/dev/null
+
+echo "== $(basename "$FILE")"
+sudo sh -c 'cat /sys/kernel/debug/dri/0000:00:02.0/i915_display_info' \
+  | grep -m1 -A6 'pipe A' | grep -E 'mode=|bpp=' | sed 's/^\s*/   /'
+sudo dmesg | grep -E 'output_format|pipe bpp|infoframe: Dynamic Range|eotf|max_display_mastering_luminance|max_cll|max_fall' \
+  | sed -E 's/.*\]\] //; s/^.*i915 [0-9a-f:.]+: //' | tail -8 | sed 's/^/   /'
+drm_info 2>/dev/null | grep -m1 -E '"HDR_OUTPUT_METADATA"' | sed 's/^[│ ├└─]*/   /'
+grep -E 'Creating video codec|VAAPI|ColorPrimaries|HDR' "${KODI_DATA:-$HOME/.kodi-jellyfin}/temp/kodi.log" | tail -4 | cut -c1-160 | sed 's/^/   /'

@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Act I — publish this repository on GitHub as one summary commit per publication.
+#
+# The development history (and the private notes docs/ and CLAUDE.md) stay on this
+# machine. The local branch "public" holds what GitHub has: each publication adds ONE
+# commit whose tree is this repository's HEAD without the private paths.
+#
+#   act1-publish prepare MESSAGE-FILE   add the next commit to "public" (nothing is sent)
+#   act1-publish check                  privacy check of "public" (also run by prepare)
+#   act1-publish diff                   files changed since the last publication
+#   act1-publish push                   send "public" to GitHub (main); only when asked
+#
+# Identity of the public commits: git config act1.publishName / act1.publishEmail
+# (the GitHub account and its noreply address). Remote: "github".
+# GitHub flags bursts of activity: publish rarely, in batches (never automatically).
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")/.."
+
+PRIVATE=(docs CLAUDE.md)
+BRANCH=public
+REMOTE=github
+
+die() { echo "act1-publish: $*" >&2; exit 1; }
+
+public_tree() {
+    local idx
+    idx=$(mktemp)
+    GIT_INDEX_FILE=$idx git read-tree HEAD
+    GIT_INDEX_FILE=$idx git rm -r -q --cached --ignore-unmatch -- "${PRIVATE[@]}"
+    GIT_INDEX_FILE=$idx git write-tree
+    rm -f "$idx"
+}
+
+check() {
+    local dir
+    dir=$(mktemp -d)
+    git archive "$BRANCH" | tar -x -C "$dir"
+    for p in "${PRIVATE[@]}"; do
+        [[ ! -e "$dir/$p" ]] || { rm -rf "$dir"; die "private path in $BRANCH: $p"; }
+    done
+    # this box's private values (servers, tokens, Wi-Fi, Moonlight, SSH keys, TV keys and
+    # ~/.config/act1/private-strings)
+    if ! install/check-private "$dir"; then
+        rm -rf "$dir"; die "private data found: not publishing"
+    fi
+    rm -rf "$dir"
+}
+
+case "${1:-}" in
+    prepare)
+        msg=${2:?usage: act1-publish prepare MESSAGE-FILE}
+        [[ -s "$msg" ]] || die "empty message file: $msg"
+        [[ -z "$(git status --porcelain)" ]] || die "commit your changes first (HEAD is what gets published)"
+        name=$(git config act1.publishName) || die "git config act1.publishName is not set"
+        email=$(git config act1.publishEmail) || die "git config act1.publishEmail is not set"
+        tree=$(public_tree)
+        parent=$(git rev-parse -q --verify "refs/heads/$BRANCH" || true)
+        if [[ -n "$parent" && "$(git rev-parse "$parent^{tree}")" == "$tree" ]]; then
+            die "nothing changed since the last publication"
+        fi
+        commit=$(GIT_AUTHOR_NAME=$name GIT_AUTHOR_EMAIL=$email \
+                 GIT_COMMITTER_NAME=$name GIT_COMMITTER_EMAIL=$email \
+                 git commit-tree "$tree" ${parent:+-p "$parent"} -F "$msg")
+        git update-ref "refs/heads/$BRANCH" "$commit" ${parent:+"$parent"}
+        echo "public: $(git log -1 --format='%h %s' "$BRANCH")"
+        check
+        ;;
+    check)
+        git rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null || die "no $BRANCH branch yet"
+        check
+        ;;
+    diff)
+        parent=$(git rev-parse -q --verify "refs/heads/$BRANCH" || true)
+        [[ -n "$parent" ]] || { echo "(first publication: everything)"; exit 0; }
+        git diff --stat "$parent" "$(public_tree)"
+        ;;
+    push)
+        git rev-parse -q --verify "refs/heads/$BRANCH" >/dev/null || die "no $BRANCH branch yet"
+        check
+        git push "$REMOTE" "$BRANCH:main"
+        ;;
+    *)
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+        exit 2
+        ;;
+esac

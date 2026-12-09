@@ -1,0 +1,558 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I Jellyfin skin: building blocks of the home screen (Home.xml).
+     Style follows the native Jellyfin apps: near-black background, rounded
+     cards, Jellyfin blue (#00A4DC) focus, Noto Sans. Library data comes from
+     service.act1 (jellyfin_home.py) as Home window properties act1.lib.N.*. -->
+<includes>
+	<constant name="act1_rows_left">400</constant>
+
+	<!-- landscape card art: episode still, else landscape, else backdrop -->
+	<variable name="Act1LandscapeArt">
+		<value condition="String.IsEqual(ListItem.DBType,episode) + !String.IsEmpty(ListItem.Art(thumb))">$INFO[ListItem.Art(thumb)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(landscape))">$INFO[ListItem.Art(landscape)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(fanart))">$INFO[ListItem.Art(fanart)]</value>
+		<value>$INFO[ListItem.Art(thumb)]</value>
+	</variable>
+	<variable name="Act1PlayLabel">
+		<value condition="!String.IsEmpty(Window(Home).Property(act1.d.resume))">Play from beginning</value>
+		<value>Play</value>
+	</variable>
+	<variable name="Act1Line1">
+		<value condition="String.IsEqual(ListItem.DBType,episode)">$INFO[ListItem.TVShowTitle]</value>
+		<value>$INFO[ListItem.Label]</value>
+	</variable>
+	<variable name="Act1Line2">
+		<value condition="String.IsEqual(ListItem.DBType,episode)">$INFO[ListItem.Season,S,]$INFO[ListItem.Episode,:E, - ]$INFO[ListItem.Title]</value>
+		<value>$INFO[ListItem.Year]</value>
+	</variable>
+
+	<!-- row title -->
+	<include name="Act1RowTitle">
+		<param name="id"/>
+		<param name="label"/>
+		<param name="visible">true</param>
+		<definition>
+			<control type="label" id="$PARAM[id]">
+				<left>8</left>
+				<width>1460</width>
+				<height>56</height>
+				<aligny>center</aligny>
+				<font>font30_title</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<label>$PARAM[label]</label>
+				<visible>$PARAM[visible]</visible>
+			</control>
+		</definition>
+	</include>
+
+	<!-- landscape cards (384x216): Continue Watching, Next Up -->
+	<include name="Act1LandscapeLayouts">
+		<param name="id"/>
+		<definition>
+		<itemlayout width="408" height="308">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" background="true">$VAR[Act1LandscapeArt]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>336</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="progress">
+					<left>16</left>
+					<top>200</top>
+					<width>352</width>
+					<height>6</height>
+					<texturebg colordiffuse="66000000">special://skin/act1media/white.png</texturebg>
+					<midtexture colordiffuse="FF00A4DC">special://skin/act1media/white.png</midtexture>
+					<info>ListItem.PercentPlayed</info>
+					<visible>Integer.IsGreater(ListItem.PercentPlayed,0)</visible>
+				</control>
+				<control type="group">
+					<top>228</top>
+					<control type="label">
+						<width>384</width>
+						<height>34</height>
+						<font>font12</font>
+						<textcolor>CCFFFFFF</textcolor>
+						<label>$VAR[Act1Line1]</label>
+					</control>
+					<control type="label">
+						<top>34</top>
+						<width>384</width>
+						<height>32</height>
+						<font>font10</font>
+						<textcolor>80FFFFFF</textcolor>
+						<label>$VAR[Act1Line2]</label>
+					</control>
+				</control>
+			</control>
+		</itemlayout>
+		<focusedlayout width="408" height="308">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" background="true">$VAR[Act1LandscapeArt]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>336</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="progress">
+					<left>16</left>
+					<top>200</top>
+					<width>352</width>
+					<height>6</height>
+					<texturebg colordiffuse="66000000">special://skin/act1media/white.png</texturebg>
+					<midtexture colordiffuse="FF00A4DC">special://skin/act1media/white.png</midtexture>
+					<info>ListItem.PercentPlayed</info>
+					<visible>Integer.IsGreater(ListItem.PercentPlayed,0)</visible>
+				</control>
+				<control type="image">
+					<left>-4</left>
+					<top>-4</top>
+					<width>392</width>
+					<height>224</height>
+					<texture border="20">special://skin/act1media/focus.png</texture>
+					<visible>Control.HasFocus($PARAM[id])</visible>
+				</control>
+				<control type="group">
+					<top>228</top>
+					<control type="label">
+						<width>384</width>
+						<height>34</height>
+						<font>font12</font>
+						<textcolor>FFFFFFFF</textcolor>
+						<label>$VAR[Act1Line1]</label>
+						<scroll>true</scroll>
+					</control>
+					<control type="label">
+						<top>34</top>
+						<width>384</width>
+						<height>32</height>
+						<font>font10</font>
+						<textcolor>B3FFFFFF</textcolor>
+						<label>$VAR[Act1Line2]</label>
+					</control>
+				</control>
+			</control>
+		</focusedlayout>
+		</definition>
+	</include>
+
+	<!-- episode cards (384x216): episodes of a season -->
+	<include name="Act1EpisodeLayouts">
+		<param name="id"/>
+		<definition>
+		<itemlayout width="408" height="308">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" background="true">$INFO[ListItem.Art(thumb)]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>336</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="progress">
+					<left>16</left>
+					<top>200</top>
+					<width>352</width>
+					<height>6</height>
+					<texturebg colordiffuse="66000000">special://skin/act1media/white.png</texturebg>
+					<midtexture colordiffuse="FF00A4DC">special://skin/act1media/white.png</midtexture>
+					<info>ListItem.PercentPlayed</info>
+					<visible>Integer.IsGreater(ListItem.PercentPlayed,0)</visible>
+				</control>
+				<control type="label">
+					<top>228</top>
+					<width>384</width>
+					<height>34</height>
+					<font>font12</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[ListItem.Episode,,. ]$INFO[ListItem.Title]</label>
+				</control>
+				<control type="label">
+					<top>262</top>
+					<width>384</width>
+					<height>32</height>
+					<font>font10</font>
+					<textcolor>80FFFFFF</textcolor>
+					<label>$INFO[ListItem.Duration(mins),, min]$INFO[ListItem.Premiered,  ·  ]</label>
+				</control>
+			</control>
+		</itemlayout>
+		<focusedlayout width="408" height="308">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>384</width>
+					<height>216</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-landscape.png" background="true">$INFO[ListItem.Art(thumb)]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>336</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="progress">
+					<left>16</left>
+					<top>200</top>
+					<width>352</width>
+					<height>6</height>
+					<texturebg colordiffuse="66000000">special://skin/act1media/white.png</texturebg>
+					<midtexture colordiffuse="FF00A4DC">special://skin/act1media/white.png</midtexture>
+					<info>ListItem.PercentPlayed</info>
+					<visible>Integer.IsGreater(ListItem.PercentPlayed,0)</visible>
+				</control>
+				<control type="image">
+					<left>-4</left>
+					<top>-4</top>
+					<width>392</width>
+					<height>224</height>
+					<texture border="20">special://skin/act1media/focus.png</texture>
+					<visible>Control.HasFocus($PARAM[id])</visible>
+				</control>
+				<control type="label">
+					<top>228</top>
+					<width>384</width>
+					<height>34</height>
+					<font>font12</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[ListItem.Episode,,. ]$INFO[ListItem.Title]</label>
+					<scroll>true</scroll>
+				</control>
+				<control type="label">
+					<top>262</top>
+					<width>384</width>
+					<height>32</height>
+					<font>font10</font>
+					<textcolor>B3FFFFFF</textcolor>
+					<label>$INFO[ListItem.Duration(mins),, min]$INFO[ListItem.Premiered,  ·  ]</label>
+				</control>
+			</control>
+		</focusedlayout>
+		</definition>
+	</include>
+
+	<!-- grid page (library, seasons, episodes): title + count + panel -->
+	<include name="Act1GridPage">
+		<param name="id"/>
+		<param name="title"/>
+		<param name="count"/>
+		<param name="count1"/>
+		<param name="visible"/>
+		<param name="layouts"/>
+		<param name="onback">SetProperty(act1.back.req,1,home)</param>
+		<param name="onleft">noop</param>
+		<definition>
+			<!-- id = grid ID + 9: service.act1 asks whether the page is shown (a hidden
+			     grid reports IsUpdating forever and reports itself visible) -->
+			<control type="group" id="$PARAM[id]9">
+				<left>400</left>
+				<top>50</top>
+				<visible>$PARAM[visible]</visible>
+				<control type="label">
+					<left>8</left>
+					<width>1100</width>
+					<height>56</height>
+					<aligny>center</aligny>
+					<font>font30_title</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$PARAM[title]</label>
+				</control>
+				<control type="label">
+					<left>1100</left>
+					<width>400</width>
+					<height>56</height>
+					<align>right</align>
+					<aligny>center</aligny>
+					<font>font12</font>
+					<textcolor>80FFFFFF</textcolor>
+					<label>$INFO[Container($PARAM[id]).NumItems,,$PARAM[count]]</label>
+					<visible>!Container($PARAM[id]).IsUpdating + !String.IsEmpty(Window(Home).Property(act1.c.$PARAM[id])) + !Integer.IsEqual(Container($PARAM[id]).NumItems,1)</visible>
+				</control>
+				<control type="label">
+					<left>1100</left>
+					<width>400</width>
+					<height>56</height>
+					<align>right</align>
+					<aligny>center</aligny>
+					<font>font12</font>
+					<textcolor>80FFFFFF</textcolor>
+					<label>1$PARAM[count1]</label>
+					<visible>!Container($PARAM[id]).IsUpdating + !String.IsEmpty(Window(Home).Property(act1.c.$PARAM[id])) + Integer.IsEqual(Container($PARAM[id]).NumItems,1)</visible>
+				</control>
+				<control type="label">
+					<left>8</left>
+					<top>80</top>
+					<width>600</width>
+					<height>50</height>
+					<font>font13</font>
+					<textcolor>80FFFFFF</textcolor>
+					<label>Loading…</label>
+					<visible>String.IsEmpty(Window(Home).Property(act1.c.$PARAM[id])) | Container($PARAM[id]).IsUpdating</visible>
+				</control>
+				<control type="panel" id="$PARAM[id]">
+					<top>64</top>
+					<width>1520</width>
+					<height>966</height>
+					<orientation>vertical</orientation>
+					<onleft>$PARAM[onleft]</onleft>
+					<onleft>SetFocus(9000)</onleft>
+					<onback>$PARAM[onback]</onback>
+					<scrolltime tween="cubic" easing="out">250</scrolltime>
+					<include content="$PARAM[layouts]"><param name="id">$PARAM[id]</param></include>
+					<include>Act1CardClick</include>
+					<content target="videos">$INFO[Window(Home).Property(act1.c.$PARAM[id])]</content>
+				</control>
+			</control>
+		</definition>
+	</include>
+
+	<!-- poster cards (200x300): Latest rows -->
+	<include name="Act1PosterLayouts">
+		<param name="id"/>
+		<definition>
+		<itemlayout width="216" height="392">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>200</width>
+					<height>300</height>
+					<texture diffuse="special://skin/act1media/mask-poster.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>200</width>
+					<height>300</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$INFO[ListItem.Art(poster)]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>152</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="label">
+					<top>312</top>
+					<width>200</width>
+					<height>34</height>
+					<font>font10</font>
+					<textcolor>CCFFFFFF</textcolor>
+					<label>$INFO[ListItem.Label]</label>
+				</control>
+				<control type="label">
+					<top>344</top>
+					<width>200</width>
+					<height>30</height>
+					<font>font10</font>
+					<textcolor>80FFFFFF</textcolor>
+					<label>$INFO[ListItem.Year]</label>
+				</control>
+			</control>
+		</itemlayout>
+		<focusedlayout width="216" height="392">
+			<control type="group">
+				<left>8</left>
+				<top>8</top>
+				<control type="image">
+					<width>200</width>
+					<height>300</height>
+					<texture diffuse="special://skin/act1media/mask-poster.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				</control>
+				<control type="image">
+					<width>200</width>
+					<height>300</height>
+					<aspectratio scalediffuse="false">scale</aspectratio>
+					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$INFO[ListItem.Art(poster)]</texture>
+				</control>
+				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
+					<left>152</left>
+					<top>8</top>
+					<width>40</width>
+					<height>40</height>
+					<texture>special://skin/act1media/watched.png</texture>
+					<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+				</control>
+				<control type="image">
+					<left>-4</left>
+					<top>-4</top>
+					<width>208</width>
+					<height>308</height>
+					<texture border="20">special://skin/act1media/focus.png</texture>
+					<visible>Control.HasFocus($PARAM[id])</visible>
+				</control>
+				<control type="label">
+					<top>312</top>
+					<width>200</width>
+					<height>34</height>
+					<font>font10</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[ListItem.Label]</label>
+					<scroll>true</scroll>
+				</control>
+				<control type="label">
+					<top>344</top>
+					<width>200</width>
+					<height>30</height>
+					<font>font10</font>
+					<textcolor>B3FFFFFF</textcolor>
+					<label>$INFO[ListItem.Year]</label>
+				</control>
+			</control>
+		</focusedlayout>
+		</definition>
+	</include>
+
+	<!-- Click on a card: series/seasons open their page, titles their title page,
+	     all inside the home screen (service.act1 Navigator / DetailPane) -->
+	<include name="Act1CardClick">
+		<onclick condition="ListItem.IsFolder">SetProperty(act1.open.req,$INFO[System.CurrentControlId],home)</onclick>
+		<onclick condition="!ListItem.IsFolder">SetProperty(act1.detail.req,$INFO[System.CurrentControlId],home)</onclick>
+	</include>
+
+	<!-- "Latest in <library>" row for library N (list id = id, title id = id9) -->
+	<include name="Act1LatestRow">
+		<param name="n"/>
+		<param name="id"/>
+		<definition>
+			<include content="Act1RowTitle">
+				<param name="id">$PARAM[id]9</param>
+				<param name="label">Latest $INFO[Window(Home).Property(act1.lib.$PARAM[n].name)]</param>
+				<param name="visible">!String.IsEmpty(Window(Home).Property(act1.row.$PARAM[id])) + Integer.IsGreater(Container($PARAM[id]).NumItems,0)</param>
+			</include>
+			<control type="list" id="$PARAM[id]">
+				<width>1500</width>
+				<height>392</height>
+				<orientation>horizontal</orientation>
+				<onleft>9000</onleft>
+				<onback>SetFocus(9000)</onback>
+				<scrolltime tween="cubic" easing="out">250</scrolltime>
+				<include content="Act1PosterLayouts"><param name="id">$PARAM[id]</param></include>
+				<include>Act1CardClick</include>
+				<content target="videos">$INFO[Window(Home).Property(act1.lib.$PARAM[n].latest)]</content>
+				<visible>!String.IsEmpty(Window(Home).Property(act1.row.$PARAM[id])) + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.$PARAM[id].done))]</visible>
+			</control>
+		</definition>
+	</include>
+
+	<!-- search result row (Home.xml search page): title + horizontal list -->
+	<include name="Act1SearchRow">
+		<param name="id"/>
+		<param name="label"/>
+		<param name="layouts"/>
+		<param name="height"/>
+		<definition>
+			<include content="Act1RowTitle">
+				<param name="id">$PARAM[id]9</param>
+				<param name="label">$PARAM[label]</param>
+				<param name="visible">!String.IsEmpty(Window(Home).Property(act1.search.$PARAM[id])) + Integer.IsGreater(Container($PARAM[id]).NumItems,0)</param>
+			</include>
+			<control type="list" id="$PARAM[id]">
+				<width>1500</width>
+				<height>$PARAM[height]</height>
+				<orientation>horizontal</orientation>
+				<onleft>9000</onleft>
+				<onback>SetFocus(4300)</onback>
+				<scrolltime tween="cubic" easing="out">250</scrolltime>
+				<include content="$PARAM[layouts]"><param name="id">$PARAM[id]</param></include>
+				<include>Act1CardClick</include>
+				<content target="videos">$INFO[Window(Home).Property(act1.c.$PARAM[id])]</content>
+				<!-- visible while loading (Kodi doesn't load a hidden list), then only with results -->
+				<visible>!String.IsEmpty(Window(Home).Property(act1.search.$PARAM[id])) + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.search.$PARAM[id].done))]</visible>
+			</control>
+		</definition>
+	</include>
+
+	<!-- sidebar entry for library N -->
+	<include name="Act1SidebarLibrary">
+		<param name="n"/>
+		<definition>
+			<item>
+				<label>$INFO[Window(Home).Property(act1.lib.$PARAM[n].name)]</label>
+				<property name="browse">$INFO[Window(Home).Property(act1.lib.$PARAM[n].browse)]</property>
+				<onclick>SetFocus(4000)</onclick>
+				<visible>!String.IsEmpty(Window(Home).Property(act1.lib.$PARAM[n].name))</visible>
+			</item>
+		</definition>
+	</include>
+
+	<!-- title page button -->
+	<include name="Act1Button">
+		<param name="id"/>
+		<param name="label"/>
+		<param name="onclick"/>
+		<param name="visible">true</param>
+		<definition>
+			<control type="button" id="$PARAM[id]">
+				<width>auto</width>
+				<height>50</height>
+				<textoffsetx>28</textoffsetx>
+				<aligny>center</aligny>
+				<font>font10</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="FF2A2A2A">special://skin/act1media/round.png</texturenofocus>
+				<label>$PARAM[label]</label>
+				<onclick>$PARAM[onclick]</onclick>
+				<onback>SetProperty(act1.back.req,1,home)</onback>
+				<visible>$PARAM[visible]</visible>
+			</control>
+		</definition>
+	</include>
+</includes>

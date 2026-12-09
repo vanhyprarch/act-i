@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Act I — the Kodi add-ons shipped with Act I, as their original zips:
+#   OUTDIR/jellyfin/  JellyCon + its modules + the Jellyfin repository
+#   OUTDIR/plex/      PlexMod + its modules + the author's "Don't Panic" repository
+# Zips are taken from the reference box's Kodi download caches
+# (~/.kodi-*/addons/packages: exactly what was downloaded, never the installed
+# folders or anything under userdata, so no server, login or token can end up
+# here) at the versions installed on it; the repository zips are downloaded.
+# On the installed box tools/kodi-act1-addon unpacks and enables them.
+#   build-kodi-addons OUTDIR
+set -euo pipefail
+out=${1:?usage: build-kodi-addons OUTDIR}
+
+declare -A APP_ADDONS=(
+    [jellyfin]="plugin.video.jellycon script.module.addon.signals script.module.certifi script.module.chardet script.module.dateutil script.module.idna script.module.kodi-six script.module.requests script.module.six script.module.urllib3 script.module.websocket"
+    [plex]="script.plexmod script.module.certifi script.module.chardet script.module.idna script.module.kodi-six script.module.requests script.module.six script.module.urllib3"
+)
+declare -A APP_REPO=(
+    [jellyfin]="https://kodi.jellyfin.org/repository.jellyfin.kodi.zip"
+    [plex]="https://pm4k.eu/repository.dontpanic-0.2.11.zip"
+)
+
+installed_version() {   # version="" of <addon …> in the installed addon.xml
+    python3 -I - "$1" <<'EOF'
+import sys, xml.etree.ElementTree as ET
+print(ET.parse(sys.argv[1]).getroot().get("version"))
+EOF
+}
+
+rm -rf "$out"
+for app in jellyfin plex; do
+    data=$HOME/.kodi-$app/addons
+    mkdir -p "$out/$app"
+    for id in ${APP_ADDONS[$app]}; do
+        v=$(installed_version "$data/$id/addon.xml")
+        # zip names use a space where the version has "+" (e.g. "1.1.0 py3")
+        z="$data/packages/$id-${v//+/ }.zip"
+        [[ -f "$z" ]] || { echo "missing $z (reinstall $id in Kodi to refill the cache)" >&2; exit 1; }
+        got=$(unzip -p "$z" "$id/addon.xml" | python3 -I -c \
+              'import sys, xml.etree.ElementTree as ET; print(ET.fromstring(sys.stdin.read()).get("version"))')
+        [[ "$got" == "$v" ]] || { echo "$z holds $got, installed $v" >&2; exit 1; }
+        cp "$z" "$out/$app/$id-$v.zip"
+    done
+    curl -sSfL -A "Kodi/21.3 (X11; Linux x86_64)" --retry 3 -o "$out/$app/repository.zip" "${APP_REPO[$app]}"
+    rid=$(unzip -Z1 "$out/$app/repository.zip" | head -1 | cut -d/ -f1)
+    mv "$out/$app/repository.zip" "$out/$app/$rid.zip"
+done
+# Nothing but add-on code: refuse files Kodi writes at run time
+for z in "$out"/*/*.zip; do
+    if unzip -Z1 "$z" | grep -E '(^|/)(userdata|addon_data)/'; then
+        echo "unexpected run-time files in $z" >&2; exit 1
+    fi
+done
+ls -1 "$out"/*/ ; du -sh "$out"

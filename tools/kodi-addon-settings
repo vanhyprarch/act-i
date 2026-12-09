@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Act I — set Kodi add-on settings while Kodi is stopped.
+    kodi-addon-settings ADDON_ID key=value [key=value ...]
+
+Writes $KODI_DATA/userdata/addon_data/ADDON_ID/settings.xml (default
+~/.kodi-jellyfin), the file Kodi reads for xbmcaddon.Addon().getSetting().
+Only the given keys change; the file is created if missing and only written
+when something changed. Prints "changed N of M".
+"""
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+KODI_DATA = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
+
+
+def main(addon, pairs):
+    path = os.path.join(KODI_DATA, "userdata/addon_data", addon, "settings.xml")
+    if os.path.exists(path):
+        tree = ET.parse(path)
+        root = tree.getroot()
+    else:
+        root = ET.Element("settings", version="2")
+        tree = ET.ElementTree(root)
+    by_id = {s.get("id"): s for s in root.findall("setting")}
+    changed = 0
+    for key, value in pairs.items():
+        s = by_id.get(key)
+        if s is None:
+            s = ET.SubElement(root, "setting", id=key)
+        if s.text != value:
+            s.text = value
+            s.attrib.pop("default", None)       # an explicit value, not "same as default"
+            changed += 1
+    if changed:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        ET.indent(tree, space="    ")
+        tree.write(path, encoding="utf-8", xml_declaration=False)
+    print(f"changed {changed} of {len(pairs)} settings of {addon}")
+
+
+if __name__ == "__main__":
+    if os.system("pgrep -x kodi.bin >/dev/null") == 0:
+        sys.exit("Kodi is running: stop it first")
+    if len(sys.argv) < 3 or not all("=" in a for a in sys.argv[2:]):
+        sys.exit(__doc__)
+    main(sys.argv[1], dict(a.split("=", 1) for a in sys.argv[2:]))

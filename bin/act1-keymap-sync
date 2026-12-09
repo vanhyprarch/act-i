@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Act I — push the system keyboard layout to Hyprland and Kodi.
+#   act1-keymap-sync           live: reload Hyprland / set Kodi via JSON-RPC
+#   act1-keymap-sync --kodi-offline   write it into Kodi's guisettings (Kodi stopped)
+eval "$("$HOME/act1/bin/act1-keymap")"
+
+if [[ "${1:-}" == "--kodi-offline" ]]; then
+    [[ -f "${KODI_DATA:-$HOME/.kodi-jellyfin}/userdata/guisettings.xml" ]] &&
+        "$HOME/act1/tools/kodi-settings.py" --set "input.libinputkeyboardlayout=$LAYOUT" >/dev/null
+    exit 0
+fi
+
+if pgrep -x Hyprland >/dev/null; then
+    hyprctl -i 0 reload >/dev/null
+fi
+if pgrep -x kodi.bin >/dev/null; then
+    curl -s -u kodi:act1 -H 'Content-Type: application/json' \
+        -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Settings.SetSettingValue\",\"params\":{\"setting\":\"input.libinputkeyboardlayout\",\"value\":\"$LAYOUT\"}}" \
+        http://127.0.0.1:8080/jsonrpc >/dev/null
+fi

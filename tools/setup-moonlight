@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Act I — install Moonlight (official Arch package: built with libplacebo
+# Vulkan, DRM/KMS and VA-API renderers). The Flatpak was dropped.
+set -eu
+sudo pacman -S --needed --noconfirm moonlight-qt

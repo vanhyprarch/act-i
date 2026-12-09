@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Act I — connect a just-paired controller while the pairing link is still up.
+
+    act1-bt-connect ADDRESS
+
+Right after pairing, the Bluetooth link is up only for the service lookup (SDP):
+the device reads as "connected", so Quickshell refuses to connect it, and BlueZ
+drops the link ~5 s later; reconnecting then costs another page (~3 s with a
+GuliKit). Measured with btmon: 8 s from paired to gamepad. This waits for the
+services to be known, then asks BlueZ itself for the gamepad (HID) channels on
+the link that is already there. Bluetooth LE pads (no classic HID service):
+plain Connect(). Exit 0 when connected.
+"""
+import sys
+import time
+
+import dbus
+
+BUS = "org.bluez"
+DEV = "org.bluez.Device1"
+HID = "00001124-0000-1000-8000-00805f9b34fb"
+
+
+def device(bus, address):
+    om = dbus.Interface(bus.get_object(BUS, "/"), "org.freedesktop.DBus.ObjectManager")
+    for path, ifaces in om.GetManagedObjects().items():
+        if DEV in ifaces and str(ifaces[DEV].get("Address", "")).upper() == address.upper():
+            return bus.get_object(BUS, path)
+    sys.exit(f"{address}: no such device")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    bus = dbus.SystemBus()
+    obj = device(bus, sys.argv[1])
+    props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
+    dev = dbus.Interface(obj, DEV)
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        p = props.GetAll(DEV)
+        uuids = [str(u).lower() for u in p.get("UUIDs", [])]
+        try:
+            if HID in uuids:
+                dev.ConnectProfile(HID, timeout=8)
+                print("gamepad connected")
+                return
+            if p.get("ServicesResolved"):
+                dev.Connect(timeout=8)
+                print("connected")
+                return
+        except dbus.DBusException as e:
+            name = e.get_dbus_name() or ""
+            if name.endswith("AlreadyConnected"):
+                print("already connected")
+                return
+            if not name.endswith(("InProgress", "NotAvailable", "NotReady")):
+                print(f"{name}: {e.get_dbus_message()}", file=sys.stderr)
+        time.sleep(0.2)
+    sys.exit("timed out")
+
+
+if __name__ == "__main__":
+    main()

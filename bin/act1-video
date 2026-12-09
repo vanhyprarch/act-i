@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → Video: resolution, frame rate, HDMI colour format.
+
+    act1-video status              JSON for the menu page (TV, modes, formats, settings, output
+                                   now, and the change being tried, if any)
+    act1-video try mode ID|auto    apply to the menu now (e.g. 1920x1080@60); unless
+    act1-video try format F        "act1-video keep" comes within 15 s, go back to the
+                                   previous setting. Runs detached from the menu (the menu's
+                                   window is re-created when the output changes): progress in
+                                   $XDG_RUNTIME_DIR/act1/video-try.json, shown by "status".
+    act1-video keep | revert       answer the change being tried
+    act1-video set media on|off    Kodi and Moonlight use these settings too (when not automatic)
+    act1-video session menu|media  before the menu (Hyprland) or Kodi/Moonlight starts: apply
+                                   the EDID profile; for the menu also write the mode Hyprland
+                                   reads ($XDG_RUNTIME_DIR/act1/menu-mode)
+
+Formats (F): auto | rgb10 | y420 | rgb8 | off. Automatic = the best format that fits
+each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit); off = Act I does not
+touch the EDID. The format is set through a runtime EDID override (bin/act1-edid,
+tools/act1-edid.py), the same way on Intel and AMD; NVIDIA: status only.
+Settings (settings.conf): VIDEO_MODE, VIDEO_FORMAT, VIDEO_APPLY_MEDIA.
+"""
+import importlib.util, json, os, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+EDID_ROOT = os.path.join(HERE, "act1-edid")
+SETTINGS = os.path.expanduser("~/.config/act1/settings.conf")
+RUN = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "act1")
+KEEP = os.path.join(RUN, "video-keep")
+REVERT = os.path.join(RUN, "video-revert")
+TRY = os.path.join(RUN, "video-try.json")
+MENU_MODE = os.path.join(RUN, "menu-mode")
+FORMATS = ("auto", "rgb10", "y420", "rgb8", "off")
+NAMES = {"rgb10": "RGB 10-bit", "y420": "YCbCr 4:2:0 10-bit", "rgb8": "RGB 8-bit"}
+REVERT_AFTER = 15
+TV_WAIT = 5            # seconds "session" waits for the TV's connector
+
+spec = importlib.util.spec_from_file_location("act1_edid", os.path.join(HERE, "..", "tools", "act1-edid.py"))
+edid = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(edid)
+
+
+# ---------------------------------------------------------------- settings
+def settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                s[k] = v.strip('"')
+    except FileNotFoundError:
+        pass
+    return {"mode": s.get("VIDEO_MODE", "auto"), "format": s.get("VIDEO_FORMAT", "auto"),
+            "media": s.get("VIDEO_APPLY_MEDIA", "off")}
+
+
+def save(key, value):
+    subprocess.run([os.path.join(HERE, "act1-setting"), "set", key, value], check=True)
+
+
+# ---------------------------------------------------------------- hardware
+def hw(key):
+    return subprocess.run([os.path.join(HERE, "act1-hw"), key], capture_output=True, text=True).stdout.strip()
+
+
+def root(*args):
+    return subprocess.run(["sudo", "-n", EDID_ROOT, *args], capture_output=True, text=True)
+
+
+def tv():
+    """The TV's own EDID and what fits in each of its modes (None if not available)."""
+    vendor = hw("GPU_VENDOR")
+    r = root("real")
+    if r.returncode:
+        return vendor, None, r.stderr.strip()
+    path = r.stdout.strip()
+    src = vendor if vendor in edid.SOURCES else "amd"     # only to list modes
+    return vendor, edid.info(path, src), path
+
+
+def menu_mode(info, s):
+    modes = info["modes"] if info else []
+    if not modes:
+        return None
+    return next((m for m in modes if m["id"] == s["mode"]), modes[0])
+
+
+def scale_for(m):
+    return {2160: 2, 1440: 4 / 3, 1080: 1, 720: 2 / 3}.get(m["h"], 1)
+
+
+def resulting_format(m, fmt):
+    """The format the driver will use for this mode with this setting."""
+    f = m["formats"]
+    if fmt == "auto":
+        return f[0]
+    if fmt in f:
+        return fmt
+    # not possible for this mode: the driver falls back
+    return "rgb10" if "rgb10" in f and fmt != "rgb8" else "rgb8"
+
+
+def media_profile(s):
+    manual = s["mode"] != "auto" or s["format"] != "auto"
+    return s["format"] if (s["media"] == "on" and manual) else "auto"
+
+
+def output_now():
+    """Mode the menu is showing, bits per colour, format from the EDID in use."""
+    try:
+        m = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
+                                      text=True, timeout=5).stdout)[0]
+        cur = {"w": m["width"], "h": m["height"], "hz": round(m["refreshRate"])}
+    except Exception:
+        return None
+    r = root("current")
+    try:
+        c = json.loads(r.stdout)
+    except ValueError:
+        return cur
+    cur["bpc"] = c["bpc"]
+    cur["profile"] = c["profile"]
+    return cur
+
+
+# ---------------------------------------------------------------- commands
+def status():
+    s = settings()
+    vendor, info, _ = tv()
+    supported = vendor in ("intel", "amd") and info is not None
+    mm = menu_mode(info, s)
+    cur = output_now()
+    if cur and info:
+        m = next((x for x in info["modes"] if (x["w"], x["h"], x["hz"]) == (cur["w"], cur["h"], cur["hz"])), None)
+        if m:
+            fmt = resulting_format(m, s["format"] if s["format"] != "off" else "rgb10")
+            kind = "YCbCr 4:2:0" if fmt == "y420" else "RGB"
+            cur["format"] = f"{kind} · {cur['bpc']}-bit" if cur.get("bpc") else kind
+    print(json.dumps({
+        "attempt": attempt(),
+        "vendor": vendor, "driver": hw("GPU_DRIVER"), "connector": hw("CONNECTOR"),
+        "supported": supported, "tv": info["name"] if info else "",
+        "settings": s, "menu_mode": mm["id"] if mm else "",
+        "modes": [{"id": m["id"], "w": m["w"], "h": m["h"], "hz": m["hz"], "formats": m["formats"],
+                   "auto": m["auto"]} for m in (info["modes"] if info else [])],
+        "current": cur,
+    }))
+
+
+def apply_menu(s, info, what):
+    """Apply the settings to the running menu (Hyprland)."""
+    if what == "format":
+        r = root("apply", s["format"], "--now")
+        if r.returncode:
+            raise RuntimeError(r.stderr.strip())
+        time.sleep(1.5)
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.dpms({ action = "off" })'], capture_output=True)
+        time.sleep(1)
+        subprocess.run(["hyprctl", "dispatch", 'hl.dsp.dpms({ action = "on" })'], capture_output=True)
+    m = menu_mode(info, s)
+    if m:
+        write_menu_mode(m)
+        if what == "mode":
+            set_hypr_mode(m)
+
+
+def set_hypr_mode(m):
+    conn = hw("CONNECTOR")
+    lua = (f'hl.monitor({{ output = "{conn}", mode = "{m["id"]}", position = "0x0", '
+           f'scale = {scale_for(m):.6f}, bitdepth = 10, cm = "srgb" }})')
+    subprocess.run(["hyprctl", "eval", lua], capture_output=True)
+
+
+def write_menu_mode(m):
+    os.makedirs(RUN, exist_ok=True)
+    with open(MENU_MODE, "w") as f:
+        f.write(f"{m['id']} {scale_for(m):.6f}\n")
+
+
+def attempt():
+    """The change being tried (or just finished), for the menu page."""
+    try:
+        t = json.load(open(TRY))
+    except (OSError, ValueError):
+        return None
+    if t["state"] in ("applying", "applied"):
+        try:
+            os.kill(t["pid"], 0)
+        except OSError:                     # worker gone (should not happen): nothing pending
+            return None
+        t["remaining"] = max(0, round(t.get("deadline", 0) - time.time()))
+        return t
+    return t if time.time() - t.get("time", 0) < 8 else None
+
+
+def write_try(**t):
+    t["time"] = time.time()
+    t["pid"] = os.getpid()
+    os.makedirs(RUN, exist_ok=True)
+    with open(TRY + ".tmp", "w") as f:
+        json.dump(t, f)
+    os.replace(TRY + ".tmp", TRY)
+
+
+def try_setting(what, value):
+    s = settings()
+    vendor, info, err = tv()
+    if vendor not in ("intel", "amd") or not info:
+        print(f"error {err if not info else 'not supported on this graphics'}", flush=True)
+        sys.exit(1)
+    if what == "mode" and value != "auto" and value not in [m["id"] for m in info["modes"]]:
+        sys.exit(f"unknown mode {value}")
+    if what == "format" and value not in FORMATS:
+        sys.exit(f"unknown format {value}")
+    a = attempt()
+    if a and a["state"] in ("applying", "applied"):
+        print("error another change is being tried", flush=True)
+        sys.exit(1)
+    if s[what] == value:
+        print("unchanged", flush=True)
+        return
+    # detach: the menu's window (and the process that started us) may be re-created
+    if os.fork():
+        print("started", flush=True)
+        return
+    os.setsid()
+    if os.fork():
+        os._exit(0)
+    devnull = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(devnull, fd)
+    try:
+        worker(what, value, s, info)
+    except Exception as e:                   # never leave a change half-done silently
+        import traceback
+        write_try(state="error", what=what, value=value, old=s.get(what),
+                  message=f"{type(e).__name__}: {e}", trace=traceback.format_exc()[-800:])
+        save({"mode": "VIDEO_MODE", "format": "VIDEO_FORMAT"}[what], s.get("_old", s[what]))
+
+
+def worker(what, value, s, info):
+    key = {"mode": "VIDEO_MODE", "format": "VIDEO_FORMAT"}[what]
+    old = s[what]
+    s["_old"] = old
+    for f in (KEEP, REVERT):
+        try:
+            os.remove(f)
+        except FileNotFoundError:
+            pass
+    write_try(state="applying", what=what, value=value, old=old)
+    s[what] = value
+    save(key, value)
+    try:
+        apply_menu(s, info, what)
+    except RuntimeError as e:
+        s[what] = old
+        save(key, old)
+        write_try(state="error", what=what, value=value, old=old, message=str(e))
+        return
+    deadline = time.time() + REVERT_AFTER
+    write_try(state="applied", what=what, value=value, old=old, deadline=deadline)
+    while time.time() < deadline:
+        if os.path.exists(KEEP):
+            os.remove(KEEP)
+            write_try(state="kept", what=what, value=value, old=old)
+            return
+        if os.path.exists(REVERT):
+            os.remove(REVERT)
+            break
+        time.sleep(0.2)
+    s[what] = old
+    save(key, old)
+    apply_menu(s, info, what)
+    write_try(state="reverted", what=what, value=value, old=old)
+
+
+def session(which):
+    s = settings()
+    vendor = hw("GPU_VENDOR")
+    if vendor not in ("intel", "amd"):
+        print(f"{vendor or 'unknown'} graphics: colour format not managed")
+        try:
+            os.remove(MENU_MODE)
+        except FileNotFoundError:
+            pass
+        return
+    # right after an app has quit, the TV may still be re-syncing and the connector
+    # reported as disconnected for a moment: wait for it a little
+    start = time.time()
+    while not hw("CONNECTOR").startswith("HDMI-") and time.time() - start < TV_WAIT:
+        time.sleep(0.25)
+    if time.time() - start >= 0.25:
+        print(f"waited {time.time() - start:.1f} s for the TV")
+    profile = s["format"] if which == "menu" else media_profile(s)
+    r = root("apply", profile)
+    print((r.stdout or r.stderr).strip())
+    if which == "menu":
+        _, info, _ = tv()
+        m = menu_mode(info, s)
+        if m:
+            write_menu_mode(m)
+            print(f"menu mode {m['id']}")
+
+
+def main(a):
+    if a[1:] == ["status"] or len(a) == 1:
+        status()
+    elif len(a) == 4 and a[1] == "try" and a[2] in ("mode", "format"):
+        try_setting(a[2], a[3])
+    elif a[1:] in (["keep"], ["revert"]):
+        os.makedirs(RUN, exist_ok=True)
+        open(KEEP if a[1] == "keep" else REVERT, "w").close()
+    elif len(a) == 4 and a[1:3] == ["set", "media"] and a[3] in ("on", "off"):
+        save("VIDEO_APPLY_MEDIA", a[3])
+    elif len(a) == 3 and a[1] == "session" and a[2] in ("menu", "media"):
+        session(a[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

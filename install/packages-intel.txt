@@ -1,0 +1,5 @@
+# Act I — Intel GPU/CPU
+intel-media-driver
+vulkan-intel
+intel-gpu-tools
+intel-ucode

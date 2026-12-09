@@ -1,0 +1,29 @@
+# Act I package of bscpylgtv (https://github.com/chros73/bscpylgtv, MIT):
+# controls LG webOS TVs over the network. Act I uses it for "Control TV Volume
+# with Volume Keys" (bin/act1-tv-volume). Not in the Arch repositories; built
+# unchanged from the PyPI source release.
+#   cd pkg/python-bscpylgtv && PKGDEST=~/act1-build/pkgs makepkg -s
+pkgname=python-bscpylgtv
+_name=bscpylgtv
+pkgver=0.5.5
+pkgrel=1
+pkgdesc="Library to control webOS based LG TV devices"
+arch=('any')
+url="https://github.com/chros73/bscpylgtv"
+license=('MIT')
+depends=('python' 'python-websockets' 'python-sqlitedict')
+optdepends=('python-numpy: calibration commands')
+makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+source=("https://files.pythonhosted.org/packages/source/${_name::1}/$_name/$_name-$pkgver.tar.gz")
+sha256sums=('c89cd6ae3ff741e75dc2658940579b2604b1d79793f7b06bf2b62d93ab0df784')
+
+build() {
+  cd "$_name-$pkgver"
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd "$_name-$pkgver"
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 LICENSE.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

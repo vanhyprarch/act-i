@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Act I — boot without text: hidden boot menu, Plymouth splash (logo + "Act I"
+# on the menu background) until the menu appears. Idempotent; run as root.
+#   act1-boot-splash USER     (USER: the Act I user, for ~/.hushlogin)
+# Used by install/act1-install (in the chroot) and to update a running box.
+# The boot menu stays reachable by holding Space at power on (systemd-boot).
+set -euo pipefail
+USER_NAME=${1:?usage: act1-boot-splash USER}
+REPO=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+THEME=/usr/share/plymouth/themes/act1
+PARAMS="quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"
+
+# 1. Plymouth theme
+install -d "$THEME"
+install -m644 "$REPO"/config/plymouth/act1/act1.plymouth "$REPO"/config/plymouth/act1/act1.script "$THEME"/
+"$REPO"/tools/act1-splash-images "$THEME"
+chmod 644 "$THEME"/*.png
+install -d /etc/plymouth
+cat >/etc/plymouth/plymouthd.conf <<'EOF'
+# Act I (install/act1-boot-splash)
+[Daemon]
+Theme=act1
+ShowDelay=0
+DeviceTimeout=8
+EOF
+
+# 2. initramfs: plymouth right after udev (or systemd)
+if ! grep -Eq '^HOOKS=\(.*\bplymouth\b' /etc/mkinitcpio.conf; then
+    sed -Ei 's/^(HOOKS=\(.*\b(udev|systemd))\b/\1 plymouth/' /etc/mkinitcpio.conf
+fi
+grep -Eq '^HOOKS=\(.*\bplymouth\b' /etc/mkinitcpio.conf || { echo "could not add the plymouth hook" >&2; exit 1; }
+
+# 3. kernel command line of every boot entry (standard and experimental kernel)
+for e in /boot/loader/entries/*.conf; do
+    for p in $PARAMS; do
+        grep -Eq "^options\s.*(\s|^)${p}(\s|$)" "$e" || sed -Ei "s/^(options\s.*)$/\1 ${p}/" "$e"
+    done
+done
+
+# 4. boot menu hidden: hold Space at power on to show it
+if grep -Eq '^\s*timeout\s' /boot/loader/loader.conf; then
+    sed -Ei 's/^\s*timeout\s.*/timeout 0/' /boot/loader/loader.conf
+else
+    echo "timeout 0" >>/boot/loader/loader.conf
+fi
+
+# 5. keep the splash on screen until the menu draws (no text console in between)
+install -d /etc/systemd/system/plymouth-quit.service.d
+cat >/etc/systemd/system/plymouth-quit.service.d/act1.conf <<'EOF'
+# Act I: leave the splash image on screen; the menu (Hyprland) replaces it.
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/plymouth quit --retain-splash
+EOF
+# autologin without the /etc/issue banner, and no "Last login" line
+conf=/etc/systemd/system/getty@tty1.service.d/autologin.conf
+if [[ -f $conf ]] && ! grep -q -- '--noissue' "$conf"; then
+    sed -i 's/--noclear/--noclear --noissue --skip-login/' "$conf"
+fi
+home=$(getent passwd "$USER_NAME" | cut -d: -f6)
+[[ -n $home ]] && install -m644 -o "$USER_NAME" -g "$USER_NAME" /dev/null "$home/.hushlogin"
+systemctl daemon-reload 2>/dev/null || true
+
+# 6. rebuild the initramfs images (all kernels)
+mkinitcpio -P >/dev/null
+echo "boot splash installed (theme act1, boot menu hidden: hold Space at power on)"

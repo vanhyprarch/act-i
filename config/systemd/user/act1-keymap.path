@@ -1,0 +1,9 @@
+[Unit]
+Description=Act I: watch the system keyboard configuration
+
+[Path]
+PathChanged=/etc/vconsole.conf
+PathChanged=/etc/X11/xorg.conf.d/00-keyboard.conf
+
+[Install]
+WantedBy=default.target

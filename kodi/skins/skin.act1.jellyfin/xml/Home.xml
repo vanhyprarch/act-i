@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I Jellyfin skin: home screen in the style of the native Jellyfin apps.
+     Left: sidebar (Home, Search, libraries, Exit; Back here asks to exit). Search = field + result rows. Right: what the sidebar
+     selection shows: Home = rows Continue Watching, Next Up, Latest per
+     library; a library = grid of all its titles (no Enter needed). Plain dark
+     background
+     (no backdrop/info header: the user prefers it simple). Building blocks:
+     Includes_Act1.xml. -->
+<window>
+	<defaultcontrol always="true">9000</defaultcontrol>
+	<backgroundcolor>FF101010</backgroundcolor>
+	<controls>
+		<!-- rows -->
+		<control type="grouplist" id="2000">
+			<visible>String.IsEmpty(Container(9000).ListItem.Property(browse)) + String.IsEmpty(Container(9000).ListItem.Property(page)) + String.IsEmpty(Window(Home).Property(act1.detail)) + String.IsEmpty(Window(Home).Property(act1.view))</visible>
+			<left>400</left>
+			<top>50</top>
+			<width>1520</width>
+			<height>1030</height>
+			<itemgap>4</itemgap>
+			<onleft>9000</onleft>
+			<scrolltime tween="cubic" easing="out">300</scrolltime>
+
+			<include content="Act1RowTitle">
+				<param name="id">30029</param>
+				<param name="label">Continue Watching</param>
+				<param name="visible">!String.IsEmpty(Window(Home).Property(act1.row.3002)) + [Integer.IsGreater(Container(3002).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.3002.done))]</param>
+			</include>
+			<control type="list" id="3002">
+				<width>1500</width>
+				<height>308</height>
+				<orientation>horizontal</orientation>
+				<onleft>9000</onleft>
+				<onback>SetFocus(9000)</onback>
+				<scrolltime tween="cubic" easing="out">250</scrolltime>
+				<include content="Act1LandscapeLayouts"><param name="id">3002</param></include>
+				<include>Act1CardClick</include>
+				<content target="videos">$INFO[Window(Home).Property(act1.row.3002),plugin://plugin.video.jellycon/?mode=WIDGET_CONTENT&amp;type=inprogress_movies&amp;act1=,]</content>
+				<content target="videos">$INFO[Window(Home).Property(act1.row.3002),plugin://plugin.video.jellycon/?mode=WIDGET_CONTENT&amp;type=inprogress_episodes&amp;act1=,]</content>
+				<visible>!String.IsEmpty(Window(Home).Property(act1.row.3002)) + [Integer.IsGreater(Container(3002).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.3002.done))]</visible>
+			</control>
+
+			<include content="Act1RowTitle">
+				<param name="id">30039</param>
+				<param name="label">Next Up</param>
+				<param name="visible">!String.IsEmpty(Window(Home).Property(act1.row.3003)) + [Integer.IsGreater(Container(3003).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.3003.done))]</param>
+			</include>
+			<control type="list" id="3003">
+				<width>1500</width>
+				<height>308</height>
+				<orientation>horizontal</orientation>
+				<onleft>9000</onleft>
+				<onback>SetFocus(9000)</onback>
+				<scrolltime tween="cubic" easing="out">250</scrolltime>
+				<include content="Act1LandscapeLayouts"><param name="id">3003</param></include>
+				<include>Act1CardClick</include>
+				<content target="videos">$INFO[Window(Home).Property(act1.row.3003),plugin://plugin.video.jellycon/?mode=WIDGET_CONTENT&amp;type=nextup_episodes&amp;act1=,]</content>
+				<visible>!String.IsEmpty(Window(Home).Property(act1.row.3003)) + [Integer.IsGreater(Container(3003).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.3003.done))]</visible>
+			</control>
+
+			<include content="Act1LatestRow"><param name="n">1</param><param name="id">3101</param></include>
+			<include content="Act1LatestRow"><param name="n">2</param><param name="id">3102</param></include>
+			<include content="Act1LatestRow"><param name="n">3</param><param name="id">3103</param></include>
+			<include content="Act1LatestRow"><param name="n">4</param><param name="id">3104</param></include>
+			<include content="Act1LatestRow"><param name="n">5</param><param name="id">3105</param></include>
+			<include content="Act1LatestRow"><param name="n">6</param><param name="id">3106</param></include>
+			<include content="Act1LatestRow"><param name="n">7</param><param name="id">3107</param></include>
+			<include content="Act1LatestRow"><param name="n">8</param><param name="id">3108</param></include>
+			<include content="Act1LatestRow"><param name="n">9</param><param name="id">3109</param></include>
+			<include content="Act1LatestRow"><param name="n">10</param><param name="id">3110</param></include>
+			<include content="Act1LatestRow"><param name="n">11</param><param name="id">3111</param></include>
+			<include content="Act1LatestRow"><param name="n">12</param><param name="id">3112</param></include>
+		</control>
+
+		<!-- library pane: every title of the library selected in the sidebar
+		     (path chosen by LibraryPane once the selection settles, loaded by Navigator) -->
+		<include content="Act1GridPage">
+			<param name="id">4000</param>
+			<param name="title">$INFO[Container(9000).ListItem.Label]</param>
+			<param name="count"> titles</param>
+			<param name="count1"> title</param>
+			<param name="visible">!String.IsEmpty(Container(9000).ListItem.Property(browse)) + String.IsEmpty(Window(Home).Property(act1.detail)) + String.IsEmpty(Window(Home).Property(act1.view))</param>
+			<param name="layouts">Act1PosterLayouts</param>
+			<param name="onback">SetFocus(9000)</param>
+		</include>
+
+		<!-- search page (sidebar "Search"): the field, then Movies / Shows / Episodes rows.
+		     service.act1 SearchPane turns the text into Jellyfin searches through JellyCon
+		     (act1.search.43xx), Navigator loads the rows one at a time. -->
+		<control type="group" id="4390">
+			<left>400</left>
+			<top>50</top>
+			<visible>String.IsEqual(Container(9000).ListItem.Property(page),search) + String.IsEmpty(Window(Home).Property(act1.detail)) + String.IsEmpty(Window(Home).Property(act1.view))</visible>
+			<control type="edit" id="4300">
+				<left>8</left>
+				<top>8</top>
+				<width>1480</width>
+				<height>72</height>
+				<font>font13</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<textoffsetx>36</textoffsetx>
+				<aligny>center</aligny>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="FF2A2A2A">special://skin/act1media/round.png</texturenofocus>
+				<hinttext>Search movies, shows and episodes</hinttext>
+				<label></label>
+				<onleft>9000</onleft>
+				<ondown>4399</ondown>
+				<onback>SetFocus(9000)</onback>
+			</control>
+			<control type="label">
+				<left>8</left>
+				<top>104</top>
+				<width>1460</width>
+				<height>50</height>
+				<font>font13</font>
+				<textcolor>80FFFFFF</textcolor>
+				<label>$INFO[Window(Home).Property(act1.search.msg)]</label>
+			</control>
+			<control type="grouplist" id="4399">
+				<top>96</top>
+				<width>1520</width>
+				<height>934</height>
+				<itemgap>4</itemgap>
+				<onup>4300</onup>
+				<onleft>9000</onleft>
+				<scrolltime tween="cubic" easing="out">300</scrolltime>
+				<include content="Act1SearchRow"><param name="id">4301</param><param name="label">Movies</param><param name="layouts">Act1PosterLayouts</param><param name="height">392</param></include>
+				<include content="Act1SearchRow"><param name="id">4302</param><param name="label">Shows</param><param name="layouts">Act1PosterLayouts</param><param name="height">392</param></include>
+				<include content="Act1SearchRow"><param name="id">4303</param><param name="label">Episodes</param><param name="layouts">Act1LandscapeLayouts</param><param name="height">308</param></include>
+			</control>
+		</control>
+
+		<!-- series page: its seasons -->
+		<include content="Act1GridPage">
+			<param name="id">4100</param>
+			<param name="title">$INFO[Window(Home).Property(act1.series.title)]</param>
+			<param name="count"> seasons</param>
+			<param name="count1"> season</param>
+			<param name="visible">String.IsEqual(Window(Home).Property(act1.view),seasons) + String.IsEmpty(Window(Home).Property(act1.detail))</param>
+			<param name="layouts">Act1PosterLayouts</param>
+			<param name="onleft">SetProperty(act1.view,,home)</param>
+		</include>
+
+		<!-- season page: its episodes -->
+		<include content="Act1GridPage">
+			<param name="id">4200</param>
+			<param name="title">$INFO[Window(Home).Property(act1.series.title)]$INFO[Window(Home).Property(act1.season.title),  ·  ]</param>
+			<param name="count"> episodes</param>
+			<param name="count1"> episode</param>
+			<param name="visible">String.IsEqual(Window(Home).Property(act1.view),episodes) + String.IsEmpty(Window(Home).Property(act1.detail))</param>
+			<param name="layouts">Act1EpisodeLayouts</param>
+			<param name="onleft">SetProperty(act1.view,,home)</param>
+		</include>
+
+		<!-- title page (service.act1 DetailPane fills act1.d.*): right side, no overlay -->
+		<control type="group">
+			<left>408</left>
+			<top>80</top>
+			<visible>!String.IsEmpty(Window(Home).Property(act1.detail))</visible>
+			<control type="image">
+				<width>360</width>
+				<height>540</height>
+				<texture diffuse="special://skin/act1media/mask-poster.png" colordiffuse="FF242424">special://skin/act1media/white.png</texture>
+				<visible>String.IsEmpty(Window(Home).Property(act1.d.episode))</visible>
+			</control>
+			<control type="image">
+				<width>360</width>
+				<height>540</height>
+				<aspectratio scalediffuse="false">scale</aspectratio>
+				<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$INFO[Window(Home).Property(act1.d.poster)]</texture>
+				<visible>String.IsEmpty(Window(Home).Property(act1.d.episode))</visible>
+			</control>
+			<control type="image">
+				<width>480</width>
+				<height>270</height>
+				<aspectratio scalediffuse="false">scale</aspectratio>
+				<texture diffuse="special://skin/act1media/mask-landscape.png" background="true">$INFO[Window(Home).Property(act1.d.poster)]</texture>
+				<visible>!String.IsEmpty(Window(Home).Property(act1.d.episode))</visible>
+			</control>
+			<control type="group">
+				<left>420</left>
+				<!-- episodes: wider still image on the left, so the text moves right -->
+				<animation effect="slide" end="100,0" time="0" condition="!String.IsEmpty(Window(Home).Property(act1.d.episode))">Conditional</animation>
+				<control type="label">
+					<width>980</width>
+					<height>80</height>
+					<font>font52_title</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[Window(Home).Property(act1.d.title)]</label>
+				</control>
+				<control type="grouplist">
+					<top>90</top>
+					<width>980</width>
+					<height>190</height>
+					<orientation>vertical</orientation>
+					<itemgap>10</itemgap>
+					<control type="label">
+						<height>44</height>
+						<font>font14</font>
+						<textcolor>FFFFFFFF</textcolor>
+						<label>$INFO[Window(Home).Property(act1.d.subtitle)]</label>
+						<visible>!String.IsEmpty(Window(Home).Property(act1.d.episode))</visible>
+					</control>
+					<control type="label">
+						<height>40</height>
+						<font>font13</font>
+						<textcolor>CCFFFFFF</textcolor>
+						<label>$INFO[Window(Home).Property(act1.d.meta)]</label>
+					</control>
+					<control type="label">
+						<height>36</height>
+						<font>font12</font>
+						<textcolor>99FFFFFF</textcolor>
+						<label>$INFO[Window(Home).Property(act1.d.genre)]</label>
+					</control>
+					<control type="label">
+						<height>36</height>
+						<font>font12</font>
+						<textcolor>FF00A4DC</textcolor>
+						<label>$INFO[Window(Home).Property(act1.d.tech)]</label>
+					</control>
+				</control>
+				<control type="grouplist" id="5000">
+					<top>290</top>
+					<width>1300</width>
+					<height>50</height>
+					<orientation>horizontal</orientation>
+					<itemgap>16</itemgap>
+					<ondown>5100</ondown>
+					<onleft>ClearProperty(act1.detail,home)</onleft>
+					<onleft>SetFocus(9000)</onleft>
+					<include content="Act1Button">
+						<param name="id">5001</param>
+						<param name="label">$INFO[Window(Home).Property(act1.d.resumelabel)]</param>
+						<param name="onclick">RunPlugin("$INFO[Window(Home).Property(act1.d.resume)]")</param>
+						<param name="visible">!String.IsEmpty(Window(Home).Property(act1.d.resume))</param>
+					</include>
+					<include content="Act1Button">
+						<param name="id">5002</param>
+						<param name="label">$VAR[Act1PlayLabel]</param>
+						<param name="onclick">RunPlugin("$INFO[Window(Home).Property(act1.d.play)]")</param>
+					</include>
+					<include content="Act1Button">
+						<param name="id">5103</param>
+						<param name="label">$INFO[Window(Home).Property(act1.d.watchlabel)]</param>
+						<param name="onclick">SetProperty(act1.d.req,watched,home)</param>
+						<param name="visible">!String.IsEmpty(Window(Home).Property(act1.d.watchlabel))</param>
+					</include>
+				</control>
+				<!-- tracks that will play (Act I settings / the choice for the series): one row each,
+				     track names can be long -->
+				<control type="grouplist" id="5100">
+					<top>350</top>
+					<width>1300</width>
+					<height>50</height>
+					<orientation>horizontal</orientation>
+					<onup>5000</onup>
+					<ondown>5200</ondown>
+					<onleft>ClearProperty(act1.detail,home)</onleft>
+					<onleft>SetFocus(9000)</onleft>
+					<include content="Act1Button">
+						<param name="id">5101</param>
+						<param name="label">$INFO[Window(Home).Property(act1.d.audiolabel)]</param>
+						<param name="onclick">SetProperty(act1.d.req,audio,home)</param>
+						<param name="visible">!String.IsEmpty(Window(Home).Property(act1.d.audiolabel))</param>
+					</include>
+				</control>
+				<control type="grouplist" id="5200">
+					<top>410</top>
+					<width>1300</width>
+					<height>50</height>
+					<orientation>horizontal</orientation>
+					<onup>5100</onup>
+					<onleft>ClearProperty(act1.detail,home)</onleft>
+					<onleft>SetFocus(9000)</onleft>
+					<include content="Act1Button">
+						<param name="id">5102</param>
+						<param name="label">$INFO[Window(Home).Property(act1.d.sublabel)]</param>
+						<param name="onclick">SetProperty(act1.d.req,subs,home)</param>
+						<param name="visible">!String.IsEmpty(Window(Home).Property(act1.d.sublabel))</param>
+					</include>
+				</control>
+				<control type="label">
+					<top>480</top>
+					<width>980</width>
+					<height>40</height>
+					<font>font13</font>
+					<textcolor>FFFFFFFF</textcolor>
+					<label>$INFO[Window(Home).Property(act1.d.tagline)]</label>
+				</control>
+				<control type="textbox">
+					<top>530</top>
+					<width>980</width>
+					<height>170</height>
+					<font>font13</font>
+					<textcolor>CCFFFFFF</textcolor>
+					<label>$INFO[Window(Home).Property(act1.d.plot)]</label>
+				</control>
+				<control type="label">
+					<top>720</top>
+					<width>980</width>
+					<height>36</height>
+					<font>font12</font>
+					<textcolor>99FFFFFF</textcolor>
+					<label>$INFO[Window(Home).Property(act1.d.director),Director: ]</label>
+				</control>
+				<control type="label">
+					<top>760</top>
+					<width>980</width>
+					<height>36</height>
+					<font>font12</font>
+					<textcolor>99FFFFFF</textcolor>
+					<label>$INFO[Window(Home).Property(act1.d.cast),Cast: ]</label>
+				</control>
+			</control>
+		</control>
+
+		<!-- sidebar: 370 wide, library names in font27 (was 340 / font13: long names were cut) -->
+		<control type="group">
+			<control type="image">
+				<width>370</width>
+				<height>1080</height>
+				<texture colordiffuse="FF181818">special://skin/act1media/white.png</texture>
+			</control>
+			<control type="image">
+				<left>40</left>
+				<top>48</top>
+				<width>180</width>
+				<height>60</height>
+				<aspectratio align="left">keep</aspectratio>
+				<texture>special://skin/act1media/logo.png</texture>
+			</control>
+			<control type="list" id="9000">
+				<left>20</left>
+				<top>150</top>
+				<width>330</width>
+				<height>900</height>
+				<onright condition="String.IsEmpty(Container(9000).ListItem.Property(browse)) + String.IsEmpty(Container(9000).ListItem.Property(page))">2000</onright>
+				<onright condition="String.IsEqual(Container(9000).ListItem.Property(page),search)">4300</onright>
+				<onright condition="!String.IsEmpty(Container(9000).ListItem.Property(browse))">4000</onright>
+				<onback>SetProperty(act1.exit.req,1,home)</onback>
+				<scrolltime tween="cubic" easing="out">200</scrolltime>
+				<itemlayout height="68" width="330">
+					<control type="label">
+						<left>24</left>
+						<width>290</width>
+						<height>60</height>
+						<aligny>center</aligny>
+						<font>font27</font>
+						<textcolor>B3FFFFFF</textcolor>
+						<label>$INFO[ListItem.Label]</label>
+					</control>
+				</itemlayout>
+				<focusedlayout height="68" width="330">
+					<control type="image">
+						<width>330</width>
+						<height>60</height>
+						<texture border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texture>
+						<visible>Control.HasFocus(9000)</visible>
+					</control>
+					<control type="label">
+						<left>24</left>
+						<width>290</width>
+						<height>60</height>
+						<aligny>center</aligny>
+						<font>font27</font>
+						<textcolor>FFFFFFFF</textcolor>
+						<label>$INFO[ListItem.Label]</label>
+					</control>
+				</focusedlayout>
+				<content>
+					<item>
+						<label>Home</label>
+						<onclick>SetFocus(2000)</onclick>
+					</item>
+					<item>
+						<label>Search</label>
+						<property name="page">search</property>
+						<onclick>SetFocus(4300)</onclick>
+					</item>
+					<include content="Act1SidebarLibrary"><param name="n">1</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">2</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">3</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">4</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">5</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">6</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">7</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">8</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">9</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">10</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">11</param></include>
+					<include content="Act1SidebarLibrary"><param name="n">12</param></include>
+					<item>
+						<label>Exit</label>
+						<onclick>Quit</onclick>
+					</item>
+				</content>
+			</control>
+		</control>
+	</controls>
+</window>

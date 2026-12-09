@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Act I — read / write one menu setting in ~/.config/act1/settings.conf.
+
+    act1-setting get KEY [DEFAULT]
+    act1-setting set KEY VALUE
+
+Same file and format as bin/act1-audio and bin/act1-media (KEY=VALUE lines).
+"""
+import os, re, sys
+
+SETTINGS = os.path.expanduser("~/.config/act1/settings.conf")
+
+
+def read():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def main(a):
+    if len(a) in (3, 4) and a[1] == "get" and re.fullmatch(r"[A-Z0-9_]+", a[2]):
+        print(read().get(a[2], a[3] if len(a) == 4 else ""))
+    elif len(a) == 4 and a[1] == "set" and re.fullmatch(r"[A-Z0-9_]+", a[2]) \
+            and re.fullmatch(r"[A-Za-z0-9_.:@+-]*", a[3]):
+        s = read()
+        s[a[2]] = a[3]
+        os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+        with open(SETTINGS + ".tmp", "w") as f:
+            f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+            f.writelines(f"{k}={v}\n" for k, v in s.items())
+        os.replace(SETTINGS + ".tmp", SETTINGS)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

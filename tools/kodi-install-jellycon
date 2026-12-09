@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Act I — install JellyCon (plugin.video.jellycon) from the official Jellyfin
+# Kodi repository into the running Kodi (the Jellyfin entry, ~/.kodi-jellyfin).
+# Note: the repository zip points at repo.jellyfin.org/releases/client/kodi,
+# which only answers (redirecting to .../py3) when the User-Agent is Kodi's.
+exec "$(dirname "$0")/kodi-install-addon" plugin.video.jellycon https://kodi.jellyfin.org/repository.jellyfin.kodi.zip

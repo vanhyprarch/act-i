@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Act I — build the ISO: try Act I without installing it, or install it.
+#
+# Boot menu (UEFI; Ventoy-friendly):
+#   Try Act I                      the live system runs Act I on the TV (experimental
+#                                  CachyOS kernel); nothing is written to the disks,
+#                                  settings and pairings last until power off
+#   Try Act I (standard kernel)    the same with Arch's kernel
+#   Install Act I                  console installer (act1-install), offline
+# The ISO contains:
+#   the live system      Arch "releng" + every Act I package (Intel and AMD), the
+#                        live user "act1" set up by install/act1-setup, YouTube
+#                        (Flatpak VacuumTube + runtimes), Kodi add-ons (zips)
+#   /root/act1           this repository's last commit as one clean commit (author ActI,
+#                        no history, no development notes: docs/, CLAUDE.md)
+#   /opt/act1-repo       the offline package repository (install/build-repo)
+# Nothing personal goes in (install/check-private stops the build otherwise): packages,
+# the repository snapshot, the Flatpak tree
+# downloaded on its own (install/build-flatpaks) and the add-ons' original zips
+# (install/build-kodi-addons) — no ~/.kodi-*, ~/.config, ~/.var, Wi-Fi or pairings.
+#   build-iso [OUTDIR]          (default: ~/act1-build)
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+src=$(readlink -f "$here/..")
+out=$(readlink -f "${1:-$HOME/act1-build}")
+work=/var/tmp/act1-iso-work
+profile=$out/profile
+LIVE_USER=acti
+
+[[ -z "$(git -C "$src" status --porcelain)" ]] ||
+    echo "warning: uncommitted changes in $src are NOT included (the ISO gets the last commit)"
+
+echo "==> offline repository"
+"$here/build-repo" "$out/repo"
+echo "==> Kodi add-ons"
+"$here/build-kodi-addons" "$out/kodi-addons"
+echo "==> Flatpak apps"
+"$here/build-flatpaks" "$out"
+
+echo "==> Act I snapshot for the ISO: one commit, author ActI, no history, no development notes"
+snap=$out/act1-snapshot
+rm -rf "$snap"; mkdir -p "$snap"
+git -C "$src" archive HEAD | tar -x -C "$snap"
+rm -rf "$snap/docs" "$snap/CLAUDE.md"
+git -C "$snap" init -q -b master
+git -C "$snap" add -A
+GIT_AUTHOR_NAME=ActI GIT_AUTHOR_EMAIL=acti@act1.local GIT_COMMITTER_NAME=ActI GIT_COMMITTER_EMAIL=acti@act1.local \
+    git -C "$snap" commit -q -m "Act I $(date +%Y.%m.%d)"
+
+echo "==> private data check"
+"$here/check-private" "$snap" "$out/kodi-addons" "$out/flatpak.tar" ||
+    { echo "ERROR: private data found in what would go into the ISO: not building" >&2; exit 1; }
+
+echo "==> profile"
+sudo rm -rf "$profile"; cp -r /usr/share/archiso/configs/releng "$profile"
+cd "$profile"
+sed -i -e 's/^iso_name=.*/iso_name="act1"/' \
+       -e 's/^iso_label=.*/iso_label="ACT1_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"/' \
+       -e 's/^iso_publisher=.*/iso_publisher="Act I"/' \
+       -e 's/^iso_application=.*/iso_application="Act I live and installer"/' profiledef.sh
+# Packages are already zstd-compressed: zstd squashfs builds much faster than xz.
+sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')/" profiledef.sh
+# mkarchiso copies airootfs without file modes: executables are listed here.
+sed -i 's|^  \["/usr/local/bin/livecd-sound"\]="0:0:755"|&\n  ["/root/act1-start"]="0:0:755"\n  ["/usr/local/bin/act1-install"]="0:0:755"\n  ["/usr/local/bin/act1-live-login"]="0:0:755"\n  ["/usr/local/lib/act1-live/build"]="0:0:755"|' profiledef.sh
+
+# Live system packages: releng's + every Act I package, from the offline repository
+# first (exact tested versions, Act I's kodi-gles, the CachyOS kernel).
+grep -hvE '^\s*(#|$)' "$here"/packages*.txt >>packages.x86_64
+sort -u -o packages.x86_64 packages.x86_64
+sed -i -e 's/^Architecture = auto/Architecture = x86_64 x86_64_v3/' \
+       -e "s|^\[core\]|[act1]\nSigLevel = Optional TrustAll\nServer = file://$out/repo\n\n[core]|" pacman.conf
+
+A=airootfs
+sudo rm -rf "$A/root/act1" "$A/opt/act1-repo"
+mkdir -p "$A/opt" "$A/usr/local/share/act1" "$A/usr/local/lib/act1-live" "$A/etc/mkinitcpio.d" \
+         "$A/etc/pacman.d/hooks" "$A/etc/systemd/system/multi-user.target.wants"
+git -C "$snap" bundle create "$profile/$A/root/act1.bundle" HEAD master 2>/dev/null
+cp -r "$out/repo" "$A/opt/act1-repo"
+cp -r "$out/kodi-addons" "$A/usr/local/share/act1/kodi-addons"
+cp "$out/flatpak.tar" "$A/root/act1-flatpak.tar"
+
+# Live initramfs for both kernels, without the large fallback images. The live
+# set-up below merges them into one initramfs-linux.img for every boot entry
+# (install/act1-initramfs-combine: Ventoy's normal mode can only serve one).
+cp "$here/act1-initramfs-combine" "$A/usr/local/lib/act1-live/combine-initramfs"
+for k in linux linux-cachyos-rc; do
+    cat >"$A/etc/mkinitcpio.d/$k.preset" <<EOF
+ALL_kver='/boot/vmlinuz-$k'
+PRESETS=('default')
+default_image='/boot/initramfs-$k.img'
+EOF
+done
+
+# Set up the live system once all packages are in (pacstrap runs this hook in the
+# live root; releng's zzzz99 hook then removes the custom hooks).
+cat >"$A/etc/pacman.d/hooks/zz-act1-live.hook" <<'EOF'
+# remove from airootfs! (releng's zzzz99 hook deletes it after the build)
+[Trigger]
+Operation = Install
+Type = Package
+Target = hyprland
+
+[Action]
+Description = Setting up Act I in the live system...
+When = PostTransaction
+Exec = /usr/local/lib/act1-live/build
+EOF
+cat >"$A/usr/local/lib/act1-live/build" <<EOF
+#!/usr/bin/env bash
+# Act I live system set-up (runs once, while the ISO is built).
+set -euo pipefail
+# The installer's copy of Act I (git restores the file modes mkarchiso drops)
+rm -rf /root/act1 && git clone -q /root/act1.bundle /root/act1 && git -C /root/act1 remote remove origin
+# YouTube (Flatpak tree with modes), copied to installed systems by act1-install
+mkdir -p /var/lib/flatpak && tar -C /var/lib/flatpak -xf /root/act1-flatpak.tar && rm /root/act1-flatpak.tar
+# The live user, set up exactly like an installed box
+git clone -q /root/act1.bundle /home/.act1-live && git -C /home/.act1-live remote remove origin
+rm /root/act1.bundle
+bash /root/act1/install/act1-setup $LIVE_USER /home/.act1-live
+# Networking: releng's (systemd-networkd + iwd) for "Install"; "Try" switches to
+# NetworkManager (act1-live-mode.service), which the Act I menu drives.
+systemctl disable NetworkManager.service >/dev/null 2>&1 || true
+# One initramfs with the modules of both kernels (mkinitcpio has already run: its
+# pacman hook sorts before this one)
+python3 /usr/local/lib/act1-live/combine-initramfs /boot/initramfs-linux.img /boot/initramfs-linux-cachyos-rc.img
+rm -rf /usr/local/lib/act1-live
+EOF
+cat >"$A/usr/local/bin/act1-live-login" <<EOF
+#!/bin/sh
+# tty1 of the ISO: "Try Act I" (act1.live) logs in the Act I user, "Install" root.
+if grep -qw act1.live /proc/cmdline; then exec /bin/login -f $LIVE_USER; else exec /bin/login -f root; fi
+EOF
+cat >"$A/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/usr/bin/agetty --noreset --noclear -n -l /usr/local/bin/act1-live-login - ${TERM}
+EOF
+cat >"$A/etc/systemd/system/act1-live-mode.service" <<'EOF'
+[Unit]
+Description=Act I live: NetworkManager instead of the installer's networking
+ConditionKernelCommandLine=act1.live
+After=systemd-networkd.service iwd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block stop systemd-networkd.service systemd-networkd.socket iwd.service
+ExecStart=/usr/bin/systemctl --no-block start NetworkManager.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+ln -sf ../act1-live-mode.service "$A/etc/systemd/system/multi-user.target.wants/act1-live-mode.service"
+
+# Boot menu (UEFI, systemd-boot). Live root in RAM: up to 4 GB of changes.
+E=efiboot/loader/entries
+rm -f "$E"/02-archiso-speech-linux.conf
+cat >"$E/00-act1-try.conf" <<'EOF'
+title    Try Act I
+sort-key 00
+linux    /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux-cachyos-rc
+initrd   /%INSTALL_DIR%/boot/%ARCH%/initramfs-linux.img
+options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% act1.live cow_spacesize=4G zswap.enabled=0
+EOF
+cat >"$E/01-act1-try-standard.conf" <<'EOF'
+title    Try Act I (standard kernel)
+sort-key 01
+linux    /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux
+initrd   /%INSTALL_DIR%/boot/%ARCH%/initramfs-linux.img
+options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% act1.live cow_spacesize=4G zswap.enabled=0 amdgpu.dcfeaturemask=0x402
+EOF
+# Install runs Arch's kernel (7.3): AMD (UM870 + HDMI 2.1 TV) needs FRL on or the console
+# freezes when amdgpu takes over the screen (seen 2026-12-08); ignored on other GPUs.
+sed -i -e 's/^title .*/title    Install Act I/' -e 's/^sort-key .*/sort-key 02/' \
+       -e '/^options/ s/$/ amdgpu.dcfeaturemask=0x402/' "$E/01-archiso-linux.conf"
+mv "$E/01-archiso-linux.conf" "$E/02-act1-install.conf"
+sed -i -e 's/^default .*/default 00-act1-try.conf/' -e 's/^timeout .*/timeout 10/' efiboot/loader/loader.conf
+
+# mkarchiso does not keep file modes: a wrapper for the installer.
+cat >"$A/usr/local/bin/act1-install" <<'EOF2'
+#!/usr/bin/env bash
+exec bash /root/act1/install/act1-install "$@"
+EOF2
+
+# "Install Act I": start screen on tty1 (after the stock automated-script hook).
+cat >"$A/root/act1-start" <<'EOF'
+#!/usr/bin/env bash
+# Act I live ISO: offer the installer once, on the first console.
+[[ "$(tty)" == /dev/tty1 && ! -e /tmp/.act1-offered ]] || exit 0
+touch /tmp/.act1-offered
+clear
+cat <<'TXT'
+
+   Act I — installer
+
+   This will ERASE the disk you choose and install Act I (Arch Linux).
+   Packages are on this stick: no network needed.
+
+   Press Enter to start the installer, or Ctrl+C for a shell
+   (run "act1-install" later; Wi-Fi: iwctl; other consoles: Alt+F2...).
+
+TXT
+read -r || exit 0
+act1-install
+EOF
+printf '\n~/act1-start\n' >>"$A/root/.zlogin"
+
+echo "==> mkarchiso (needs root)"
+sudo rm -rf "$work"
+sudo mkarchiso -v -r -w "$work" -o "$out" "$profile"
+sudo chown "$(id -u):$(id -g)" "$out"/act1-*.iso
+ls -lh "$out"/act1-*.iso

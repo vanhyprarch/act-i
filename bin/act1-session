@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Act I — session loop.
+# Runs the Hyprland + Quickshell menu; when the menu asks for Kodi, Hyprland
+# exits, Kodi runs on bare KMS/GBM (exclusive DRM master), then the menu returns.
+set -u
+
+RUN_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/act1"
+LOG_DIR="$HOME/.local/state/act1"
+NEXT="$RUN_DIR/next"
+mkdir -p "$RUN_DIR" "$LOG_DIR"
+
+log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG_DIR/session.log"; }
+
+# The text console shows between the menu and Kodi/Moonlight: keep it black
+# (no login banner, no cursor), cleared again at every switch so kernel
+# messages printed meanwhile don't flash up. Cursor back when we leave to a shell.
+# (Only critical kernel messages reach the console: config/sysctl/90-act1-console.conf.)
+blank_console() { if [[ -t 1 ]]; then printf '\033[H\033[2J\033[3J\033[?25l'; fi; }
+# At boot the Plymouth splash is still on screen (plymouth quit --retain-splash,
+# install/act1-boot-splash): leave it there until the menu draws over it.
+SPLASH_ON_SCREEN=0
+if [[ -t 1 ]]; then
+    if command -v plymouth >/dev/null && (( $(cut -d. -f1 /proc/uptime) < 120 )); then
+        SPLASH_ON_SCREEN=1
+        printf '\033[?25l'
+    else
+        blank_console
+    fi
+    trap 'printf "\033[?25h"' EXIT
+fi
+
+# Settings (see config/act1/act1.conf)
+[[ -r "$HOME/.config/act1/act1.conf" ]] && . "$HOME/.config/act1/act1.conf"
+
+# HDMI colour format (Settings → Device Settings → Video): the EDID profile for
+# what starts next (menu, or Kodi/Moonlight), plus the menu's resolution. Must
+# happen before Hyprland/Kodi/Moonlight probe the TV (bin/act1-video, act1-edid).
+apply_output_format() {
+    "$HOME/act1/bin/act1-video" session "$1" 2>&1 | while read -r l; do log "video ($1): $l"; done
+}
+
+audio_release() {
+    # Kodi talks to ALSA directly (needed for HDMI passthrough), so PipeWire
+    # must let go of the HDMI device.
+    systemctl --user stop pipewire-pulse.socket pipewire.socket \
+        pipewire-pulse.service wireplumber.service pipewire.service 2>/dev/null
+}
+audio_restore() {
+    systemctl --user start pipewire.socket pipewire-pulse.socket \
+        pipewire.service wireplumber.service 2>/dev/null
+}
+
+audio_full_volume() {
+    # Settings → Audio → Keep System Volume at 100% (default on): the computer's
+    # output back to 100% and unmuted, the TV / amplifier sets the volume
+    # (act1-audio full-volume does nothing when the switch is off). In the
+    # background: PipeWire may still be starting.
+    ( for _ in $(seq 20); do
+          act1-audio full-volume && break
+          sleep 0.5
+      done ) >/dev/null 2>&1 &
+}
+
+kodi_volume() {
+    # Settings → Audio → Keep Kodi Volume at 100% (default on): Kodi starts at 100%
+    # and its volume keys do nothing (kodi/keymaps-optional/act1-no-volume-keys.xml).
+    # Control TV Volume with Volume Keys: the keys go to the TV (act1-tv-volume),
+    # so Kodi must not change its own volume either.
+    local km="$KODI_DATA/userdata/keymaps/act1-no-volume-keys.xml" keep tv
+    keep=$(act1-audio keep kodi)
+    tv=$(act1-tv-volume enabled)
+    [[ "$keep" == on ]] &&
+        "$HOME/act1/tools/kodi-settings.py" --full-volume 2>&1 | while read -r l; do log "kodi: $l"; done
+    if [[ "$keep" == on || "$tv" == on ]]; then
+        mkdir -p "${km%/*}"
+        ln -sfn "$HOME/act1/kodi/keymaps-optional/act1-no-volume-keys.xml" "$km"
+    else
+        rm -f "$km"
+    fi
+}
+
+run_menu() {
+    audio_full_volume
+    apply_output_format menu
+    wait_display_ready
+    # Dithered menu background for this screen size (cached; ~4 s only the first time).
+    "$HOME/act1/tools/act1-menu-background" 2>&1 | while read -r l; do log "menu: $l"; done
+    log "menu: starting Hyprland"
+    start-hyprland >"$LOG_DIR/hyprland.log" 2>&1
+    log "menu: Hyprland exited ($?)"
+}
+
+# Kodi apps: one kodi-gles, one data folder (KODI_DATA) per app, so each menu
+# entry is its own isolated Kodi (settings, add-ons, cache). ACT1_KODI_LAUNCH
+# is opened at start by service.act1, which also quits Kodi when the user backs
+# out of it to Kodi's home screen (empty = the skin's home is the app).
+# ACT1_KODI_SKIN = Act I skin from act1/kodi/skins (tools/kodi-act1-skin).
+# KODI_ADDON_SETTINGS = "ADDON_ID key=value ..." entries applied before each start.
+kodi_app() {
+    case "$1" in
+        plex) KODI_APP=plex;     KODI_DATA="$HOME/.kodi-plex";     ACT1_KODI_LAUNCH="script.plexmod"; ACT1_KODI_SKIN="skin.act1"
+              # PlexMod: no self-updates (its own updater bypasses Kodi), no flash of
+              # Kodi's add-on browser on exit ("Ensure Kodi Addon position")
+              KODI_ADDON_SETTINGS=("script.plexmod auto_update_check=false update_check_startup=false ensure_lastused=false") ;;
+        *)    KODI_APP=jellyfin; KODI_DATA="$HOME/.kodi-jellyfin"; ACT1_KODI_LAUNCH="";               ACT1_KODI_SKIN="skin.act1.jellyfin"  # jellyfin (JellyCon)
+              KODI_ADDON_SETTINGS=() ;;
+    esac
+    KODI_LOG="$KODI_DATA/temp/kodi.log"
+    export KODI_DATA KODI_APP ACT1_KODI_LAUNCH ACT1_KODI_SKIN
+}
+kodi_app jellyfin
+
+wait_display_ready() {
+    # Kodi needs DRM master and a connected output at startup. When Hyprland
+    # exits the TV loses signal and may pulse hotplug; if Kodi probes during
+    # that window it finds no connector and falls back to legacy DRM (no HDR).
+    local i stable=0
+    for i in $(seq 50); do
+        pgrep -x Hyprland >/dev/null || break
+        sleep 0.1
+    done
+    for i in $(seq 50); do
+        if grep -qx connected /sys/class/drm/card*-HDMI-A-*/status 2>/dev/null; then
+            stable=$((stable + 1))
+            (( stable >= 5 )) && return 0
+        else
+            stable=0
+        fi
+        sleep 0.1
+    done
+    log "warning: display not ready after 10s"
+}
+
+# Starts Kodi and waits until it has picked its DRM backend.
+# Returns 0 on atomic DRM, 1 if it fell back to legacy DRM.
+start_kodi() {
+    rm -f "$KODI_LOG"
+    kodi --standalone --windowing=gbm --audio-backend=alsa \
+        >>"$LOG_DIR/kodi.log" 2>&1 &
+    local i
+    for i in $(seq 100); do
+        if grep -q 'failed to initialize Atomic DRM' "$KODI_LOG" 2>/dev/null; then
+            return 1
+        fi
+        grep -q 'CApplication::CreateGUI' "$KODI_LOG" 2>/dev/null && return 0
+        pgrep -x kodi.bin >/dev/null || return 0
+        sleep 0.1
+    done
+    return 0
+}
+
+run_kodi() {
+    kodi_app "$(cat "$RUN_DIR/kodi-app" 2>/dev/null)"
+    apply_output_format media
+    log "kodi: starting (GBM), data $KODI_DATA${ACT1_KODI_LAUNCH:+, opens $ACT1_KODI_LAUNCH}${ACT1_KODI_SKIN:+, skin $ACT1_KODI_SKIN}"
+    # Kodi stopped: baseline on a fresh profile, audio to the TV's HDMI port.
+    "$HOME/act1/tools/kodi-settings.py" --first-run 2>&1 | while read -r l; do log "kodi: $l"; done
+    "$HOME/act1/tools/kodi-settings.py" --enforced 2>&1 | grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
+    # Settings → Multimedia Servers (mode switching, delay) plus the audio output
+    # chosen in Settings → Audio (device, channels, passthrough formats it accepts;
+    # act1-audio). The menu wins: applied at every start, over changes made in Kodi.
+    mapfile -t kodi_media < <(act1-media kodi "$KODI_APP"; act1-audio kodi)
+    ((${#kodi_media[@]})) && "$HOME/act1/tools/kodi-settings.py" --set "${kodi_media[@]}" 2>&1 |
+        grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
+    if [[ -n "$ACT1_KODI_SKIN" ]]; then
+        "$HOME/act1/tools/kodi-act1-skin" "$ACT1_KODI_SKIN" 2>&1 | while read -r l; do log "kodi: $l"; done
+        "$HOME/act1/tools/kodi-act1-addon" "$ACT1_KODI_SKIN" 2>&1 | while read -r l; do log "kodi: $l"; done
+        "$HOME/act1/tools/kodi-settings.py" --set "lookandfeel.skin=$ACT1_KODI_SKIN" 2>&1 |
+            grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
+    else
+        "$HOME/act1/tools/kodi-act1-addon" 2>&1 | while read -r l; do log "kodi: $l"; done   # service.act1
+    fi
+    # Multimedia Servers settings of this app's add-on (quality, direct play codecs).
+    local entry media_addon args
+    media_addon=$(act1-media addon "$KODI_APP")
+    [[ -n "$media_addon" ]] && KODI_ADDON_SETTINGS+=("$media_addon")
+    for entry in "${KODI_ADDON_SETTINGS[@]}"; do
+        read -ra args <<<"$entry"      # split on spaces, no globbing (values hold [ ])
+        "$HOME/act1/tools/kodi-addon-settings" "${args[@]}" 2>&1 | grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
+    done
+    act1-keymap-sync --kodi-offline   # Kodi on GBM has its own keyboard layout
+    kodi_volume
+    audio_release
+    : >"$LOG_DIR/kodi.log"
+    "$HOME/act1/bin/act1-pad" --kodi &   # controllers type Enter/Esc/arrows into Kodi
+    local pad=$! attempt
+    for attempt in 1 2 3; do
+        wait_display_ready
+        start_kodi && break
+        log "kodi: legacy DRM fallback (attempt $attempt), restarting"
+        pkill -x kodi.bin
+        while pgrep -x kodi.bin >/dev/null; do sleep 0.1; done
+        sleep 1
+    done
+    supervise_kodi
+    kill "$pad" 2>/dev/null
+    wait
+    keep_kodi_log
+    log "kodi: exited"
+    audio_restore
+}
+
+# Waits for Kodi to exit. Once Kodi has started shutting down it gets
+# KODI_STOP_GRACE seconds; a hung add-on thread (seen once with JellyCon's
+# service) must not leave the user stuck on a frozen screen.
+KODI_STOP_GRACE=12
+supervise_kodi() {
+    local stopping_since=""
+    while pgrep -x kodi.bin >/dev/null; do
+        if [[ -z "$stopping_since" ]] && grep -q 'Stopping the application' "$KODI_LOG" 2>/dev/null; then
+            stopping_since=$SECONDS
+        fi
+        if [[ -n "$stopping_since" ]] && (( SECONDS - stopping_since > KODI_STOP_GRACE )); then
+            log "kodi: still running ${KODI_STOP_GRACE}s after shutdown started, terminating"
+            keep_kodi_log hung
+            pkill -TERM -x kodi.bin
+            sleep 3
+            pkill -KILL -x kodi.bin
+            break
+        fi
+        sleep 1
+    done
+}
+
+# Keeps a copy of each Kodi session log (Kodi itself only keeps one old log).
+keep_kodi_log() {
+    local dir="$LOG_DIR/kodi-logs" tag=${1:-}
+    mkdir -p "$dir"
+    [[ -f "$KODI_LOG" ]] && cp "$KODI_LOG" "$dir/kodi-$(date +%Y%m%d-%H%M%S)${tag:+-$tag}.log"
+    ls -1t "$dir"/kodi-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f
+}
+
+# Moonlight directly on KMS (no compositor), like Kodi: Qt EGLFS for its UI,
+# SDL KMSDRM + the DRM renderer for the stream (zero-copy, HDR metadata set
+# on the connector). Started from the session loop (act1-ctl moonlight).
+run_moonlight() {
+    log "moonlight: starting (KMS)"
+    apply_output_format media
+    wait_display_ready
+    eval "$("$HOME/act1/bin/act1-keymap")"
+    # Optional Moonlight arguments from act1-ctl (one per line), e.g. stream HOST APP
+    local args=()
+    [[ -s "$RUN_DIR/moonlight-args" ]] && mapfile -t args <"$RUN_DIR/moonlight-args"
+    rm -f "$RUN_DIR/moonlight-args"
+    ((${#args[@]})) && log "moonlight: args: ${args[*]}"
+    XKB_DEFAULT_LAYOUT="$LAYOUT" XKB_DEFAULT_MODEL="$MODEL" \
+    XKB_DEFAULT_VARIANT="$VARIANT" XKB_DEFAULT_OPTIONS="$OPTIONS" \
+        act1-moonlight --kms "${args[@]}"
+    log "moonlight: exited ($?)"
+}
+
+fails=0
+while :; do
+    rm -f "$NEXT"
+    started=$SECONDS
+    if (( SPLASH_ON_SCREEN )); then SPLASH_ON_SCREEN=0; else blank_console; fi
+    run_menu
+    next=$(cat "$NEXT" 2>/dev/null || echo "")
+    blank_console
+
+    case "$next" in
+        kodi)      fails=0; run_kodi ;;
+        moonlight) fails=0; run_moonlight ;;
+        shell) log "dropping to shell"; exit 0 ;;
+        *)
+            # Unexpected exit: retry, but don't loop forever on a broken config.
+            if (( SECONDS - started < 5 )); then fails=$((fails + 1)); else fails=0; fi
+            if (( fails >= 3 )); then
+                log "menu crashed 3 times in a row, dropping to shell"
+                echo "Act I: the menu keeps crashing, see $LOG_DIR. Type act1-session to retry."
+                exit 1
+            fi
+            ;;
+    esac
+done

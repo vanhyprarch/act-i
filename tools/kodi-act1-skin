@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Act I — build an Act I Kodi skin in $KODI_DATA/addons (default ~/.kodi-jellyfin). Kodi must be stopped.
+    kodi-act1-skin SKIN_ID        e.g. skin.act1 (Plex: black home), skin.act1.jellyfin
+
+An Act I skin is Kodi's default skin (Estuary, as installed with Kodi) plus the
+files in act1/kodi/skins/SKIN_ID/ (e.g. xml/Home.xml, act1media/*.png), which
+replace or extend Estuary's. An xml/Includes_Act1.xml is added to Estuary's
+Includes.xml (the only generated copy). Everything is symlinked: Estuary's files follow
+Kodi updates, the repository's files can be edited live (then ReloadSkin()).
+Also turns Kodi's startup splash off.
+"""
+import os, re, sys
+
+ESTUARY = "/usr/share/kodi/addons/skin.estuary"
+REPO = os.path.expanduser("~/act1/kodi/skins")
+KODI_DATA = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
+NAMES = {"skin.act1": "Act I", "skin.act1.jellyfin": "Act I Jellyfin"}
+ADVANCED = "<advancedsettings>\n\t<splash>false</splash>\n</advancedsettings>\n"
+
+
+def link(src, dst):
+    if os.path.islink(dst) and os.readlink(dst) == src:
+        return False
+    if os.path.lexists(dst):
+        os.remove(dst)
+    os.symlink(src, dst)
+    return True
+
+
+def write(path, text):
+    try:
+        if open(path).read() == text:
+            return False
+    except OSError:
+        pass
+    with open(path, "w") as f:
+        f.write(text)
+    return True
+
+
+def build(skin_id):
+    src_repo = os.path.join(REPO, skin_id)
+    dst = os.path.join(KODI_DATA, "addons", skin_id)
+    if not os.path.isdir(src_repo):
+        sys.exit(f"{src_repo} not found")
+    changed = False
+    os.makedirs(os.path.join(dst, "xml"), exist_ok=True)
+    own_xml = set(os.listdir(os.path.join(src_repo, "xml"))) if os.path.isdir(os.path.join(src_repo, "xml")) else set()
+    # top level: Estuary's entries, then the repository's (own folders win)
+    for name in os.listdir(ESTUARY):
+        if name not in ("addon.xml", "xml") and not os.path.exists(os.path.join(src_repo, name)):
+            changed |= link(os.path.join(ESTUARY, name), os.path.join(dst, name))
+    for name in os.listdir(src_repo):
+        if name != "xml":
+            changed |= link(os.path.join(src_repo, name), os.path.join(dst, name))
+    # xml/: Estuary's files except the ones the repository replaces, plus its own
+    gen_includes = "Includes_Act1.xml" in own_xml and "Includes.xml" not in own_xml
+    for name in os.listdir(os.path.join(ESTUARY, "xml")):
+        if name not in own_xml and not (gen_includes and name == "Includes.xml"):
+            changed |= link(os.path.join(ESTUARY, "xml", name), os.path.join(dst, "xml", name))
+    for name in own_xml:
+        changed |= link(os.path.join(src_repo, "xml", name), os.path.join(dst, "xml", name))
+    # Includes_Act1.xml (variables, includes of the skin): hook it into Estuary's Includes.xml
+    if gen_includes:
+        inc = open(os.path.join(ESTUARY, "xml/Includes.xml")).read()
+        inc = inc.replace("<includes>", '<includes>\n\t<include file="Includes_Act1.xml" />', 1)
+        p = os.path.join(dst, "xml/Includes.xml")
+        if os.path.islink(p):
+            os.remove(p)
+        changed |= write(p, inc)
+    for d in (dst, os.path.join(dst, "xml")):       # dangling links (file dropped upstream)
+        for name in os.listdir(d):
+            p = os.path.join(d, name)
+            if os.path.islink(p) and not os.path.exists(p):
+                os.remove(p)
+                changed = True
+
+    addon = open(os.path.join(ESTUARY, "addon.xml")).read()
+    addon = re.sub(r'<addon id="skin.estuary" version="([^"]+)" name="Estuary"',
+                   rf'<addon id="{skin_id}" version="\1" name="{NAMES.get(skin_id, skin_id)}"', addon, count=1)
+    addon = re.sub(r"<summary lang=.*?</summary>\s*|<description lang=.*?</description>\s*",
+                   "", addon, flags=re.S)
+    if os.path.islink(os.path.join(dst, "addon.xml")):
+        os.remove(os.path.join(dst, "addon.xml"))
+    changed |= write(os.path.join(dst, "addon.xml"), addon)
+
+    adv = os.path.join(KODI_DATA, "userdata/advancedsettings.xml")
+    os.makedirs(os.path.dirname(adv), exist_ok=True)
+    if not os.path.exists(adv):
+        changed |= write(adv, ADVANCED)
+    else:
+        # keep other advanced settings (e.g. debug logging), force <splash>false
+        txt = open(adv).read()
+        if re.search(r"<splash>\s*true\s*</splash>", txt):
+            txt = re.sub(r"<splash>\s*true\s*</splash>", "<splash>false</splash>", txt)
+        elif "<splash>" not in txt:
+            txt = re.sub(r"(<advancedsettings[^>]*>)", r"\1\n\t<splash>false</splash>", txt, count=1)
+        changed |= write(adv, txt)
+    if changed:
+        print(f"built {dst}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    build(sys.argv[1])

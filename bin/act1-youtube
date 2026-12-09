@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Act I — start YouTube (VacuumTube, Flathub rocks.shy.VacuumTube: YouTube's
+TV interface) as a fullscreen window inside the menu's Hyprland session.
+
+A few VacuumTube settings are set at every start (the Act I menu wins, like
+for Kodi); everything else stays as chosen in VacuumTube's own settings (Ctrl+O):
+  no_window_decorations              no title bar
+  fullscreen = false                 VacuumTube's own fullscreen request is undone right
+                                     after start on Hyprland; instead this script makes
+                                     the window fullscreen once it appears (needed for
+                                     Hyprland's automatic HDR, cm_auto_hdr)
+  unlock_resolution                  the menu runs at a 1920x1080 logical size on a
+                                     4K TV (scale 2): without this YouTube caps at 1080p
+  auto_update = false                apps change only with an Act I release
+  wayland_hdr                        Settings → App HDR → YouTube (YOUTUBE_HDR in
+                                     ~/.config/act1/settings.conf, default off). On, the
+                                     app declares its whole window HDR, so Hyprland
+                                     (cm_auto_hdr) keeps the TV in HDR while it is open —
+                                     menus and SDR videos included
+"""
+import json, os, subprocess, time
+
+APP = "rocks.shy.VacuumTube"
+CONF = os.path.expanduser(f"~/.var/app/{APP}/config/VacuumTube/config.json")
+ENFORCED = {"fullscreen": False, "no_window_decorations": True,
+            "unlock_resolution": True, "auto_update": False}
+
+def menu_setting(key, default):
+    try:
+        for line in open(os.path.expanduser("~/.config/act1/settings.conf")):
+            if line.startswith(key + "="):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return default
+
+
+ENFORCED["wayland_hdr"] = menu_setting("YOUTUBE_HDR", "off") == "on"
+
+try:
+    conf = json.load(open(CONF))
+except (OSError, ValueError):
+    conf = {}                      # first start: VacuumTube fills in its defaults
+if any(conf.get(k) != v for k, v in ENFORCED.items()):
+    conf.update(ENFORCED)
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    with open(CONF + ".tmp", "w") as f:
+        json.dump(conf, f, indent=4)
+    os.replace(CONF + ".tmp", CONF)
+
+
+def window():
+    try:
+        clients = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True,
+                                            text=True, timeout=5).stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return next((c for c in clients if c.get("class") == APP), None)
+
+
+# HDR (Settings → App HDR → YouTube): let Hyprland switch the TV to HDR only while
+# YouTube runs (bin/act1-hdr-auto).
+HDR_AUTO = os.path.join(os.path.dirname(os.path.realpath(__file__)), "act1-hdr-auto")
+if ENFORCED["wayland_hdr"]:
+    subprocess.run([HDR_AUTO, "on"], capture_output=True)
+proc = subprocess.Popen(["flatpak", "run", APP])
+# Fullscreen the window when it appears; keep checking for a while, the app may
+# leave fullscreen once while it loads.
+deadline = time.time() + 40
+while proc.poll() is None and time.time() < deadline:
+    w = window()
+    if w and not w.get("fullscreen"):
+        subprocess.run(["hyprctl", "dispatch",
+                        f"hl.dsp.window.fullscreen({{ window = 'address:{w['address']}' }})"],
+                       capture_output=True, timeout=5)
+    time.sleep(0.5)
+proc.wait()
+if ENFORCED["wayland_hdr"]:
+    subprocess.run([HDR_AUTO, "off"], capture_output=True)

@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Act I — refuse to ship private data: search what goes into the ISO for the
+building box's own secrets, collected here and never printed (only masked).
+
+    check-private PATH...      directories, files, .zip and .tar archives (searched inside)
+    exit 0: nothing found      exit 1: found (masked value + where)
+
+Collected from the box that builds the ISO:
+  - Jellyfin / Plex: server addresses, tokens, user / device ids in ~/.kodi-*/userdata/addon_data
+  - Wi-Fi: saved network names and passwords (NetworkManager; passwords need sudo)
+  - Moonlight: paired PCs (addresses, ids) in its config
+  - SSH: the public keys in ~/.ssh and authorized_keys
+  - LG TV: the pairing keys in ~/.config/act1/lgtv-keys.json (bin/act1-tv-volume)
+  - ~/.config/act1/private-strings: anything else, one string per line (e.g. your e-mail);
+    a file outside the repository, so the strings themselves never get published
+"""
+import glob, io, json, os, re, subprocess, sys, tarfile, zipfile
+
+H = os.path.expanduser("~")
+PUBLIC_HOSTS = re.compile(r"(plex\.tv|plex\.direct$|jellyfin\.org|kodi\.tv|github|themoviedb|fanart|"
+                          r"google|localhost|127\.0\.0\.1|pm4k|xbmc|w3\.org|apple\.com|tvdb|imdb|"
+                          r"trakt|opensubtitles|flathub)", re.I)
+
+
+def read(path, limit=2_000_000):
+    try:
+        if os.path.getsize(path) > limit:
+            return ""
+        return open(path, errors="ignore").read()
+    except OSError:
+        return ""
+
+
+def secrets():
+    s = set()
+    for f in glob.glob(H + "/.kodi-*/userdata/addon_data/**/*", recursive=True):
+        if not os.path.isfile(f):
+            continue
+        t = read(f)
+        s.update(h for h in re.findall(r"https?://([A-Za-z0-9.\-]+)", t) if not PUBLIC_HOSTS.search(h))
+        s.update(re.findall(r"(?i)(?:token|auth|password|userid|user_id|deviceid|device_id|machineidentifier)"
+                            r"[\"'=:>\s]+([A-Za-z0-9_\-]{12,})", t))
+        if "plexmod" in f:          # Plex tokens: 20 mixed-case characters
+            s.update(m for m in re.findall(r"\b[A-Za-z0-9_\-]{20}\b", t)
+                     if re.search(r"[a-z]", m) and re.search(r"[A-Z]", m) and re.search(r"[0-9]", m))
+    nm = subprocess.run(["nmcli", "-t", "-g", "NAME,TYPE", "con", "show"], capture_output=True, text=True).stdout
+    for line in nm.splitlines():
+        name, _, typ = line.rpartition(":")
+        if "wireless" in typ:
+            s.add(name.replace("\\:", ":"))
+            psk = subprocess.run(["sudo", "-n", "nmcli", "-s", "-g", "802-11-wireless-security.psk",
+                                  "con", "show", name.replace("\\:", ":")], capture_output=True, text=True).stdout.strip()
+            if psk:
+                s.add(psk)
+    mc = H + "/.config/Moonlight Game Streaming Project/Moonlight.conf"
+    for m in re.findall(r"(?:hostname|localaddress|remoteaddress|manualaddress|uuid|mac)=([^\n]+)", read(mc)):
+        s.add(m.strip().strip('"'))
+    for f in glob.glob(H + "/.ssh/*.pub") + [H + "/.ssh/authorized_keys"]:
+        s.update(re.findall(r"AAAA[A-Za-z0-9+/=]{40,}", read(f)))
+    try:
+        s.update(v for v in json.loads(read(H + "/.config/act1/lgtv-keys.json") or "{}").values() if isinstance(v, str))
+    except ValueError:
+        pass
+    for line in read(H + "/.config/act1/private-strings").splitlines():
+        if line.strip() and not line.startswith("#"):
+            s.add(line.strip())
+    return sorted(x for x in s if len(x) >= 4)
+
+
+def mask(v):
+    return f"{v[:2]}…({len(v)} chars)"
+
+
+def scan_bytes(data, where, needles, hits):
+    text = data.decode("utf-8", "ignore") if isinstance(data, bytes) else data
+    for n in needles:
+        if n in text:
+            hits.append((mask(n), where))
+
+
+def scan(path, needles, hits):
+    if os.path.isdir(path):
+        for root, _, files in os.walk(path):
+            if "/.git" in root + "/" and "/.git/objects" in root:
+                continue
+            for f in files:
+                scan(os.path.join(root, f), needles, hits)
+    elif path.endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            for name in z.namelist():
+                scan_bytes(z.read(name), f"{path}:{name}", needles, hits)
+    elif path.endswith(".tar"):
+        with tarfile.open(path) as t:
+            for m in t:
+                if m.isfile() and m.size < 200_000_000:
+                    scan_bytes(t.extractfile(m).read(), f"{path}:{m.name}", needles, hits)
+    elif os.path.isfile(path):
+        try:
+            with open(path, "rb") as f:
+                scan_bytes(f.read(), path, needles, hits)
+        except OSError:
+            pass
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    needles = secrets()
+    hits = []
+    for p in sys.argv[1:]:
+        scan(p, needles, hits)
+    print(f"check-private: {len(needles)} private values from this box, {len(hits)} found")
+    for v, where in hits[:50]:
+        print(f"  {v}  in  {where}")
+    sys.exit(1 if hits else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,11 @@
+[Unit]
+Description=Act I: Bluetooth pairing agent (NoInputNoOutput, auto-accept)
+After=dbus.socket
+
+[Service]
+ExecStart=%h/act1/bin/act1-bt-agent
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

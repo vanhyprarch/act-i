@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Act I — close the app on screen and go back to the menu (Esc held for 2 s,
+# config/hypr/hyprland.lua). Asks the app to close like its window's close button;
+# if it is still there after 3 s, Hyprland kills it. The menu reappears by itself
+# once no app window is left (shell.qml).
+set -u
+addr=$(hyprctl activewindow -j 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin).get('address',''))" 2>/dev/null)
+[[ -n "$addr" ]] || exit 0
+hyprctl dispatch "hl.dsp.window.close({ window = 'address:$addr' })" >/dev/null
+for _ in $(seq 30); do
+    sleep 0.1
+    hyprctl clients -j | grep -q "\"$addr\"" || exit 0
+done
+hyprctl dispatch "hl.dsp.window.kill({ window = 'address:$addr' })" >/dev/null

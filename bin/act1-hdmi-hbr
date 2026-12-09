@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Act I — keep Intel HDMI audio in HBR mode while an HBR bitstream plays (root).
+
+Dolby TrueHD and DTS-HD MA / DTS:X are sent over HDMI as "HBR" (high bit rate)
+audio: 8 channels at 192 kHz, non-PCM. The kernel switches the HDMI pin of the
+Intel HDA codec to HBR when the stream starts. When the display then does a
+full modeset while the stream keeps running (Kodi: the switch to HDR right
+after the audio has started), i915 disables and re-enables the HDMI audio and
+the pin comes back in normal mode: the stream still flows, the TV cannot decode
+it and stays silent until the audio is reopened (e.g. by changing track).
+
+This service watches for that and puts the pin back in HBR mode. Cost: one look
+at a few /proc files every 0.5 s; the codec is only queried while an
+8-channel 192 kHz stream is running. Intel codecs only (AMD codecs switch HBR
+with a vendor verb and have not shown the problem).
+
+    act1-hdmi-hbr           watch (systemd: act1-hdmi-hbr.service)
+    act1-hdmi-hbr --check   one pass, print what was found and done
+"""
+import fcntl, glob, os, re, struct, sys, time
+
+INTERVAL = 0.5
+HDA_IOCTL_VERB_WRITE = 0xC0084811          # _IOWR('H', 0x11, struct hda_verb_ioctl)
+GET_CONNECT_SEL, GET_CONV, GET_DIGI1, GET_PIN_CTL, SET_PIN_CTL = 0xF01, 0xA00, 0xF0D, 0xF07, 0x707
+PINCTL_EPT, PINCTL_EPT_HBR, PINCTL_OUT_EN = 0x03, 0x03, 0x40
+FMT_CHAN_MASK, DIGI1_NONAUDIO = 0x0F, 0x20
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def find_codecs():
+    """[(card dir, hwdep path, {pin nid: [converter nids]})] for Intel HDMI codecs."""
+    out = []
+    for path in sorted(glob.glob("/proc/asound/card[0-9]*/codec#[0-9]*")):
+        txt = open(path).read()
+        if not re.search(r"^Vendor Id: 0x8086", txt, re.M):
+            continue
+        pins = {}
+        for node in re.split(r"\n(?=Node 0x)", txt):
+            m = re.match(r"Node (0x[0-9a-f]+) \[Pin Complex\]", node)
+            if not m or "Digital" not in node:
+                continue
+            conn = re.search(r"Connection: \d+\n\s+((?:0x[0-9a-f]+\*? ?)+)", node)
+            if conn:
+                pins[int(m.group(1), 16)] = [int(c.rstrip("*"), 16) for c in conn.group(1).split()]
+        card, codec = re.match(r"/proc/asound/card(\d+)/codec#(\d+)", path).groups()
+        hwdep = f"/dev/snd/hwC{card}D{codec}"
+        if pins and os.path.exists(hwdep):
+            out.append((f"/proc/asound/card{card}", hwdep, pins))
+    return out
+
+
+def hbr_stream_running(card_dir):
+    """Cheap gate: a running 8-channel 192 kHz playback stream on this card."""
+    for hw in glob.glob(f"{card_dir}/pcm*p/sub*/hw_params"):
+        try:
+            p = open(hw).read()
+        except OSError:
+            continue
+        if "channels: 8" in p and "rate: 192000 " in p and \
+                "RUNNING" in open(hw.replace("hw_params", "status")).read():
+            return True
+    return False
+
+
+def verb(fd, nid, cmd, param=0):
+    v = struct.pack("II", (nid << 24) | (cmd << 8) | param, 0)
+    return struct.unpack("II", fcntl.ioctl(fd, HDA_IOCTL_VERB_WRITE, v))[1]
+
+
+def fix(hwdep, pins, verbose=False):
+    fd = os.open(hwdep, os.O_RDWR)
+    try:
+        for pin, convs in pins.items():
+            sel = verb(fd, pin, GET_CONNECT_SEL)
+            if sel >= len(convs):
+                continue
+            conv = convs[sel]
+            # HBR = 8 channels marked non-audio (bitstream) on the converter
+            if verb(fd, conv, GET_CONV) & FMT_CHAN_MASK != 7 or \
+                    not verb(fd, conv, GET_DIGI1) & DIGI1_NONAUDIO:
+                continue
+            ctl = verb(fd, pin, GET_PIN_CTL)
+            if not ctl & PINCTL_OUT_EN:
+                continue          # pin off: the driver is reconfiguring it (modeset)
+            if ctl & PINCTL_EPT == PINCTL_EPT_HBR:
+                if verbose:
+                    log(f"{hwdep} pin 0x{pin:02x}: HBR stream, pin in HBR mode (0x{ctl:02x})")
+                continue
+            new = (ctl & ~PINCTL_EPT) | PINCTL_EPT_HBR
+            verb(fd, pin, SET_PIN_CTL, new)
+            log(f"{hwdep} pin 0x{pin:02x}: HBR stream on a non-HBR pin (0x{ctl:02x}), "
+                f"set 0x{new:02x}")
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    codecs = find_codecs()
+    if not codecs:
+        log("no Intel HDMI codec with hwdep access: nothing to do")
+        return
+    if argv[1:] == ["--check"]:
+        for card_dir, hwdep, pins in codecs:
+            running = hbr_stream_running(card_dir)
+            log(f"{hwdep}: HDMI pins {', '.join(f'0x{p:02x}' for p in pins)}; "
+                f"8ch/192k stream running: {running}")
+            if running:
+                fix(hwdep, pins, verbose=True)
+        return
+    log("watching " + ", ".join(h for _, h, _ in codecs))
+    while True:
+        for card_dir, hwdep, pins in codecs:
+            if hbr_stream_running(card_dir):
+                try:
+                    fix(hwdep, pins)
+                except OSError as e:
+                    log(f"{hwdep}: {e}")
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

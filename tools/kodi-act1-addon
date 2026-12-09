@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Act I — install (symlink) and enable the service.act1 Kodi add-on in $KODI_DATA
+(default ~/.kodi-jellyfin), link Act I's key mappings (kodi/keymaps), enable any
+other add-on ids given as arguments, and disable third-party repositories (e.g.
+skin.act1, built by tools/kodi-act1-skin). Kodi must be stopped.
+    kodi-act1-addon [ADDON_ID...]
+
+Add-ons bundled with Act I (JellyCon, PlexMod and their modules, as the original
+zips; install/build-kodi-addons) are unpacked from $ACT1_KODI_BUNDLE/$KODI_APP
+when missing, and enabled. Before Kodi's first start the add-on database is
+created here (kodi/addons33-schema.sql): Kodi itself would register every add-on
+already on disk as disabled (CAddonDatabase::SyncInstalled)."""
+import datetime, glob, os, sqlite3, sys, zipfile
+
+kodi_data = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
+src = os.path.expanduser("~/act1/kodi/service.act1")
+dst = os.path.join(kodi_data, "addons/service.act1")
+os.makedirs(os.path.dirname(dst), exist_ok=True)
+if not os.path.islink(dst) or os.readlink(dst) != src:
+    if os.path.lexists(dst):
+        os.remove(dst)
+    os.symlink(src, dst)
+    print(f"linked {dst} -> {src}")
+
+# Act I key mappings (kodi/keymaps/*.xml)
+keymaps = os.path.join(kodi_data, "userdata/keymaps")
+os.makedirs(keymaps, exist_ok=True)
+for name in os.listdir(os.path.expanduser("~/act1/kodi/keymaps")):
+    k_src = os.path.expanduser(f"~/act1/kodi/keymaps/{name}")
+    k_dst = os.path.join(keymaps, name)
+    if not os.path.islink(k_dst) or os.readlink(k_dst) != k_src:
+        if os.path.lexists(k_dst):
+            os.remove(k_dst)
+        os.symlink(k_src, k_dst)
+        print(f"linked {k_dst}")
+
+# Bundled add-ons (zips) for this app
+extra = []
+bundle = os.path.join(os.environ.get("ACT1_KODI_BUNDLE", "/usr/local/share/act1/kodi-addons"),
+                      os.environ.get("KODI_APP", ""))
+if os.environ.get("KODI_APP") and os.path.isdir(bundle):
+    for z in sorted(glob.glob(os.path.join(bundle, "*.zip"))):
+        with zipfile.ZipFile(z) as zf:
+            addon_id = zf.namelist()[0].split("/")[0]
+            if not os.path.exists(os.path.join(kodi_data, "addons", addon_id, "addon.xml")):
+                zf.extractall(os.path.join(kodi_data, "addons"))
+                print(f"unpacked {addon_id} ({os.path.basename(z)})")
+        extra.append(addon_id)
+
+dbdir = os.path.join(kodi_data, "userdata/Database")
+dbs = sorted(glob.glob(os.path.join(dbdir, "Addons*.db")))
+if not dbs:   # before Kodi's first start: create it, so our add-ons start enabled
+    os.makedirs(dbdir, exist_ok=True)
+    db = sqlite3.connect(os.path.join(dbdir, "Addons33.db"))
+    db.executescript(open(os.path.expanduser("~/act1/kodi/addons33-schema.sql")).read())
+    db.execute("INSERT INTO version (idVersion, iCompressCount) VALUES (33, 0)")
+    db.commit(); db.close()
+    dbs = [os.path.join(dbdir, "Addons33.db")]
+    print("created the add-on database")
+if dbs:
+    db = sqlite3.connect(dbs[-1])
+    for addon in ["service.act1", *sys.argv[1:], *[a for a in extra if not a.startswith("repository.")]]:
+        row = db.execute("SELECT enabled FROM installed WHERE addonID=?", (addon,)).fetchone()
+        if row is None or not row[0]:
+            now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            db.execute("INSERT INTO installed (addonID, enabled, installDate, origin) VALUES "
+                       "(?, 1, ?, '') "
+                       "ON CONFLICT(addonID) DO UPDATE SET enabled=1, disabledReason=0", (addon, now))
+            print(f"enabled {addon}")
+    for rid in [a for a in extra if a.startswith("repository.")]:   # bundled: known, but off
+        db.execute("INSERT OR IGNORE INTO installed (addonID, enabled, installDate, origin) "
+                   "VALUES (?, 0, ?, '')", (rid, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    # Third-party repositories off: add-ons change only with an Act I release
+    # (re-enabled by tools/kodi-install-addon when a release is prepared).
+    # Kodi's own repository.xbmc.org is a system add-on: leave it (Kodi asks to
+    # re-enable disabled system add-ons); general.addonupdates=never covers it.
+    # disabledReason 1 = by the user: with 0 Kodi asks at start whether to re-enable it.
+    for (rid,) in db.execute("SELECT addonID FROM installed WHERE addonID LIKE 'repository.%' "
+                             "AND addonID != 'repository.xbmc.org' "
+                             "AND (enabled=1 OR disabledReason=0)").fetchall():
+        db.execute("UPDATE installed SET enabled=0, disabledReason=1 WHERE addonID=?", (rid,))
+        print(f"disabled {rid}")
+    db.commit()

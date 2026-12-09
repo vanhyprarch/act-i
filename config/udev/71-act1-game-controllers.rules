@@ -1,0 +1,28 @@
+# Act I — let the seat user (uaccess) reach game controllers' raw HID and
+# motion-sensor nodes, so SDL (Moonlight) can read gyro/accelerometer.
+# systemd only tags the joystick input node; this adds the rest.
+# Must sort before 73-seat-late.rules, which turns the uaccess tag into ACLs.
+
+# 1) Motion-sensor input nodes of any HID controller (the kernel drivers make
+#    a separate node for them: hid-nintendo "... (IMU)", hid-playstation and
+#    hid-sony "... Motion Sensors", hid-steam). SDL pairs them with the pad.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_ACCELEROMETER}=="1", SUBSYSTEMS=="hid", TAG+="uaccess"
+
+# 2) Raw HID (hidraw) of controller makers whose pads SDL drives itself
+#    (HIDAPI: gyro, touchpad, lights, rumble). USB: vendor of the USB device;
+#    Bluetooth: no USB parent, so the HID device name BUS:VENDOR:PRODUCT.N.
+#    057E Nintendo: Switch Pro, Joy-Con, Switch 2 pads, and clones in Switch
+#         mode (GuliKit, 8BitDo, PowerA...)
+#    054C Sony: DualShock 3/4, DualSense, DualSense Edge
+#    28DE Valve: Steam Controller, Steam Deck
+#    2DC8 8BitDo (own mode)    0F0D Hori    1532 Razer    146B Nacon
+#    37D7 Flydigi
+KERNEL=="hidraw*", ATTRS{idVendor}=="057e|054c|28de|2dc8|0f0d|1532|146b|37d7", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*:057E:*|*:054C:*|*:28DE:*|*:2DC8:*|*:0F0D:*|*:1532:*|*:146B:*|*:37D7:*", MODE="0660", TAG+="uaccess"
+
+# 3) Switch 2 controllers over USB: SDL sets them up through the USB device.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", TAG+="uaccess"
+
+# 4) bin/act1-pad: controllers type arrows/Enter/Esc in the Act I menu through a
+#    virtual keyboard (uinput), run by the seat user.
+KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"

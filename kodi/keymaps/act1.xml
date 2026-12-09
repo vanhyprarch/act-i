@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I key mappings for Kodi (linked into userdata/keymaps by tools/kodi-act1-addon).
+     Home screen (the Jellyfin home of skin.act1.jellyfin): Esc acts as Back, so it
+     closes a title page / leaves the library grid like Backspace does. Kodi's default
+     for Esc is PreviousMenu, which does nothing on the home screen.
+     Full-screen video: Esc and Backspace stop playback, like in Plex (PlexMod handles
+     its own keys during playback). Kodi's default is "Fullscreen": the video keeps
+     playing behind the menu it was started from. With the OSD open, Esc/Backspace
+     still close the OSD first (VideoOSD keeps Kodi's defaults). -->
+<keymap>
+	<home>
+		<keyboard>
+			<escape>Back</escape>
+		</keyboard>
+	</home>
+	<!-- Text fields (the Jellyfin home's search field): keys go to the field, Esc acts
+	     as Back (the field's onback returns to the sidebar; Kodi's default does nothing). -->
+	<VirtualKeyboard>
+		<keyboard>
+			<escape>Back</escape>
+		</keyboard>
+	</VirtualKeyboard>
+	<FullscreenVideo>
+		<keyboard>
+			<escape>Stop</escape>
+			<backspace>Stop</backspace>
+			<browser_back>Stop</browser_back>
+		</keyboard>
+	</FullscreenVideo>
+</keymap>

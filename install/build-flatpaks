@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Act I — the Flatpak apps shipped with Act I, as a ready system installation
+# (what /var/lib/flatpak holds): VacuumTube for the YouTube tile, with its
+# runtimes, downloaded from Flathub into a separate directory (never this box's
+# own /var/lib/flatpak: other apps, no user data there anyway — that is ~/.var).
+# Packed as a tarball (modes kept) for the ISO's live system; the installer
+# copies the live /var/lib/flatpak to the new system.
+#   build-flatpaks OUTDIR   ->  OUTDIR/flatpak.tar
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+out=$(readlink -f "${1:?usage: build-flatpaks OUTDIR}")
+APPS=(rocks.shy.VacuumTube)
+dir=$out/flatpak
+sudo rm -rf "$dir"; mkdir -p "$out"
+fp() { sudo env FLATPAK_SYSTEM_DIR="$dir" flatpak --system "$@"; }
+fp remote-add --if-not-exists flathub "$here/flathub.flatpakrepo"
+fp install -y --noninteractive flathub "${APPS[@]}"
+fp list --columns=application,branch,size
+sudo tar -C "$dir" -cf "$out/flatpak.tar" .
+sudo chown "$(id -u):$(id -g)" "$out/flatpak.tar"
+sudo rm -rf "$dir"
+ls -lh "$out/flatpak.tar"

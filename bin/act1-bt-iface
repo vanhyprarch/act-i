@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Device Settings → Bluetooth → Bluetooth Interfaces.
+
+    act1-bt-iface list            JSON: the Bluetooth adapters (USB, also those turned off)
+    act1-bt-iface set ID on|off   turn one on/off now and at every start (root)
+
+A fresh install leaves every adapter on and BlueZ picks the one to use, as on any
+Arch + Hyprland system. Turning one off de-authorizes its USB device (the rest of a
+Wi-Fi/Bluetooth card keeps working: Wi-Fi is on PCIe); the choice is kept as udev
+rules in /etc/udev/rules.d/80-act1-bluetooth-off.rules (no rules: all on).
+ID = VENDOR:PRODUCT (USB ids).
+"""
+import glob, json, os, re, sys
+
+RULES = "/etc/udev/rules.d/80-act1-bluetooth-off.rules"
+HEADER = ("# Act I — Bluetooth interfaces turned off in Settings → Device Settings → Bluetooth\n"
+          "# (bin/act1-bt-iface). Remove a line (or the file) to turn one on again.\n")
+# Names for adapters whose USB strings say little; "built-in" = part of the Wi-Fi card
+KNOWN = {
+    "0bda:c821": ("Realtek RTL8821C", True),
+    "0bda:b00c": ("Realtek RTL8822C", True),
+    "0bda:8771": ("Realtek RTL8761B", False),
+    "2357:0604": ("TP-Link UB500", False),
+    "0b05:1bef": ("ASUS USB-BT500", False),
+    "8087:0032": ("Intel AX210", True),
+    "8087:0033": ("Intel AX211", True),
+    "8087:0029": ("Intel AX200", True),
+    "8087:0026": ("Intel AX201", True),
+}
+
+
+def read(path, default=""):
+    try:
+        return open(path).read().strip()
+    except OSError:
+        return default
+
+
+def adapters():
+    out = []
+    for dev in sorted(glob.glob("/sys/bus/usb/devices/*")):
+        if not os.path.exists(f"{dev}/idVendor") or read(f"{dev}/bDeviceClass") != "e0":
+            continue
+        # e0 = wireless controller: Bluetooth (subclass 01, protocol 01)
+        if read(f"{dev}/bDeviceSubClass") != "01" or read(f"{dev}/bDeviceProtocol") != "01":
+            continue
+        vid, pid = read(f"{dev}/idVendor"), read(f"{dev}/idProduct")
+        ident = f"{vid}:{pid}"
+        name, builtin = KNOWN.get(ident, (None, vid == "8087"))
+        if not name:
+            name = " ".join(x for x in (read(f"{dev}/manufacturer"), read(f"{dev}/product")) if x) \
+                   or f"Bluetooth adapter {ident}"
+        hci = [os.path.basename(h) for h in glob.glob(f"{dev}/*/bluetooth/hci*")]
+        out.append({"id": ident, "name": name, "builtin": builtin, "usb": os.path.basename(dev),
+                    "on": read(f"{dev}/authorized") == "1", "hci": hci[0] if hci else ""})
+    return out
+
+
+def off_ids():
+    ids = []
+    for line in read(RULES).splitlines():
+        m = re.search(r'idVendor\}=="(\w+)".*idProduct\}=="(\w+)"', line)
+        if m and not line.lstrip().startswith("#"):
+            ids.append(f"{m.group(1)}:{m.group(2)}")
+    return ids
+
+
+def save(ids):
+    if not ids:
+        if os.path.exists(RULES):
+            os.remove(RULES)
+        return
+    with open(RULES + ".tmp", "w") as f:
+        f.write(HEADER)
+        for i in ids:
+            vid, pid = i.split(":")
+            f.write(f'ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{vid}", '
+                    f'ATTR{{idProduct}}=="{pid}", ATTR{{authorized}}="0"\n')
+    os.replace(RULES + ".tmp", RULES)
+
+
+def set_state(ident, on):
+    devs = [a for a in adapters() if a["id"] == ident]
+    if not devs:
+        sys.exit(f"no Bluetooth adapter {ident}")
+    ids = [i for i in off_ids() if i != ident] + ([] if on else [ident])
+    save(ids)
+    for a in devs:
+        with open(f"/sys/bus/usb/devices/{a['usb']}/authorized", "w") as f:
+            f.write("1" if on else "0")
+    print("on" if on else "off")
+
+
+def main(a):
+    if a[1:] == ["list"] or len(a) == 1:
+        print(json.dumps(adapters()))
+    elif len(a) == 4 and a[1] == "set" and re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{4}", a[2]) and a[3] in ("on", "off"):
+        set_state(a[2], a[3] == "on")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

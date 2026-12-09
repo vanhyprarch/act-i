@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Act I — HDMI colour format through a runtime EDID override (runs as root).
+
+    act1-edid real               copy the TV's own EDID to /run/act1-edid/<CONNECTOR>.real
+                                 (readable by the menu) and print the path
+    act1-edid apply PROFILE [--now]
+                                 PROFILE: auto | y420 | rgb10 | rgb8 (tools/act1-edid.py)
+                                 or off (no override: the TV's own EDID). The override
+                                 is used at the next probe of the connector (Hyprland,
+                                 Kodi or Moonlight starting); --now also asks the kernel
+                                 to probe it now (the menu then re-sets its mode).
+    act1-edid current            JSON: active profile and the output's bits per colour
+
+Nothing is written to disk: a reboot brings the TV's own EDID back. The TV's EDID
+is read again at every apply (straight from the cable while an override is active),
+so an override never outlives the TV it was made for. NVIDIA and unknown GPUs are
+left alone.
+"""
+import glob, json, os, subprocess, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TOOL = os.path.join(HERE, "..", "tools", "act1-edid.py")
+DDC = os.path.join(HERE, "..", "tools", "act1-ddc-edid.py")
+RUN = "/run/act1-edid"
+PROFILES = ("auto", "y420", "rgb10", "rgb8", "off")
+
+
+def hw(key):
+    return subprocess.run([os.path.join(HERE, "act1-hw"), key], capture_output=True, text=True).stdout.strip()
+
+
+def connector():
+    name = hw("CONNECTOR")
+    if not name.startswith("HDMI-"):
+        sys.exit("no HDMI TV connected")
+    sysfs = glob.glob(f"/sys/class/drm/card*-{name}")[0]
+    dbg = (glob.glob(f"/sys/kernel/debug/dri/*/{name}") or [""])[0]
+    if not dbg or not os.path.exists(f"{dbg}/edid_override"):
+        sys.exit(f"{name}: no EDID override support (debugfs)")
+    return name, sysfs, dbg
+
+
+def override_active(dbg):
+    with open(f"{dbg}/edid_override", "rb") as f:
+        return bool(f.read(1))
+
+
+def real_edid(name, sysfs, dbg):
+    os.makedirs(RUN, exist_ok=True)
+    out = f"{RUN}/{name}.real"
+    if override_active(dbg):
+        subprocess.run(["modprobe", "i2c-dev"], capture_output=True)
+        bus = os.path.basename(os.path.realpath(f"{sysfs}/ddc"))
+        r = subprocess.run([sys.executable, "-I", DDC, f"/dev/{bus}", out + ".tmp"],
+                           capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(r.stderr.strip() or "cannot read the TV's EDID")
+        os.replace(out + ".tmp", out)
+    else:
+        with open(f"{sysfs}/edid", "rb") as f, open(out, "wb") as o:
+            o.write(f.read())
+    os.chmod(out, 0o644)
+    return out
+
+
+def source():
+    v = hw("GPU_VENDOR")
+    return v if v in ("intel", "amd") else None
+
+
+def apply(profile, now):
+    name, sysfs, dbg = connector()
+    src = source()
+    if not src:
+        sys.exit(f"{hw('GPU_VENDOR') or 'this'} GPU: not supported")
+    real = real_edid(name, sysfs, dbg)
+    data = None
+    if profile != "off":
+        out = f"{RUN}/{name}.{profile}"
+        r = subprocess.run([sys.executable, "-I", TOOL, "build", real, out, profile, src],
+                           capture_output=True, text=True)
+        if r.returncode:
+            sys.exit(f"{name}: {r.stderr.strip() or r.stdout.strip()}")
+        data = open(out, "rb").read()
+        if data == open(real, "rb").read():
+            data = None                       # nothing to change: no override at all
+    current = open(f"{sysfs}/edid", "rb").read()
+    wanted = data if data is not None else open(real, "rb").read()
+    with open(f"{RUN}/{name}.profile", "w") as f:
+        f.write(profile)
+    if current == wanted and override_active(dbg) == (data is not None):
+        print(f"{name}: {profile} (already active)")
+        return
+    with open(f"{dbg}/edid_override", "wb") as f:
+        f.write(data if data is not None else b"reset")
+    if now:
+        with open(f"{sysfs}/status", "w") as f:
+            f.write("detect")
+    print(f"{name}: {profile}" + ("" if data is not None else " (the TV's own EDID)"))
+
+
+def current():
+    name, sysfs, dbg = connector()
+    bpc = None
+    try:                                      # amdgpu: "Current: 10" on the connector
+        for line in open(f"{dbg}/output_bpc"):
+            if line.startswith("Current:"):
+                bpc = int(line.split()[1])
+    except OSError:
+        pass
+    if bpc is None:                           # i915: bits per pixel of the active pipe
+        try:
+            for line in open(os.path.join(os.path.dirname(dbg), "i915_display_info")):
+                if "bpp=" in line:
+                    bpp = int(line.rsplit("bpp=", 1)[1].split()[0].rstrip(","))
+                    if bpp:
+                        bpc = bpp // 3
+                        break
+        except (OSError, ValueError):
+            pass
+    try:
+        profile = open(f"{RUN}/{name}.profile").read().strip()
+    except OSError:
+        profile = "off"
+    print(json.dumps({"connector": name, "profile": profile, "bpc": bpc,
+                      "override": override_active(dbg)}))
+
+
+def main(a):
+    if a[1:] == ["real"]:
+        print(real_edid(*connector()))
+    elif len(a) in (3, 4) and a[1] == "apply" and a[2] in PROFILES and a[3:] in ([], ["--now"]):
+        apply(a[2], a[3:] == ["--now"])
+    elif a[1:] == ["current"]:
+        current()
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Act I — Moonlight tile: Hyprland exits and act1-session runs Moonlight directly
+# on KMS (no compositor), like Kodi. (The old "Moonlight as a window inside
+# Hyprland" mode was removed on 2026-12-01: unused, and it had crashed.)
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/act1-ctl" moonlight

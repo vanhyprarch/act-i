@@ -1,0 +1,31 @@
+# Act I — keep Intel HDMI audio in HBR mode while TrueHD / DTS-HD plays
+# (see bin/act1-hdmi-hbr). Installed by install/act1-install:
+#   /usr/local/lib/act1/act1-hdmi-hbr (a copy: root does not run files from $HOME)
+# After changing bin/act1-hdmi-hbr on a running box:
+#   sudo install -Dm755 ~/act1/bin/act1-hdmi-hbr -t /usr/local/lib/act1/
+#   sudo systemctl restart act1-hdmi-hbr
+[Unit]
+Description=Act I: keep HDMI audio in HBR mode during TrueHD/DTS-HD playback
+After=sound.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/lib/act1/act1-hdmi-hbr
+Restart=on-failure
+RestartSec=5
+# Needs only the HDA codec device and CAP_SYS_RAWIO (hwdep verbs).
+CapabilityBoundingSet=CAP_SYS_RAWIO
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-alsa rw
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

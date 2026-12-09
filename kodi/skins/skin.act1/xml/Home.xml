@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I app skin: black home screen with one status line (Home property
+     act1.status, set by service.act1, errors only). The app (e.g. PlexMod) opens on top. -->
+<window>
+	<controls>
+		<control type="label">
+			<left>0</left>
+			<top>500</top>
+			<width>1920</width>
+			<height>80</height>
+			<align>center</align>
+			<aligny>center</aligny>
+			<font>font37</font>
+			<textcolor>FF8B93A3</textcolor>
+			<label>$INFO[Window(Home).Property(act1.status)]</label>
+		</control>
+	</controls>
+</window>

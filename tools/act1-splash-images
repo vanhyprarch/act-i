@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Act I — images of the boot splash (Plymouth theme config/plymouth/act1).
+
+    act1-splash-images OUTDIR
+
+Writes into OUTDIR:
+  background-3840.png, background-1920.png  the menu background (dithered gradient)
+  mark.png   the logo (branding/act-i-logo.svg) with "Act I" below it, transparent,
+             at its size for a 3840x2160 screen (the script scales it to the screen)
+"""
+import os, subprocess, sys, tempfile
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(HERE)
+LOGO = os.path.join(REPO, "branding", "act-i-logo.svg")
+LOGO_W = 820             # logo width on a 4K screen
+TEXT = "Act I"
+TEXT_PX = 128            # Inter Light, like the menu title (56 px at 1080p), a bit larger
+GAP = 110                # logo → text
+TEXT_COLOR = "#f2f2f2"   # Theme.text
+
+
+def inter_light(size):
+    path = subprocess.run(["fc-match", "-f", "%{file}", "Inter:light"],
+                          capture_output=True, text=True).stdout.strip()
+    if path.endswith(".ttc"):
+        for i in range(64):          # pick the "Inter Light" face of the collection
+            try:
+                f = ImageFont.truetype(path, size, index=i)
+            except OSError:
+                break
+            if f.getname() == ("Inter", "Light"):
+                return f
+    return ImageFont.truetype(path, size)
+
+
+def mark(out):
+    with tempfile.TemporaryDirectory() as tmp:
+        png = os.path.join(tmp, "logo.png")
+        subprocess.run(["rsvg-convert", "-w", str(LOGO_W), LOGO, "-o", png], check=True)
+        logo = Image.open(png).convert("RGBA")
+    font = inter_light(TEXT_PX)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    l, t, r, b = probe.textbbox((0, 0), TEXT, font=font)
+    w = max(logo.width, r - l)
+    h = logo.height + GAP + (b - t)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    img.paste(logo, ((w - logo.width) // 2, 0), logo)
+    ImageDraw.Draw(img).text(((w - (r - l)) // 2 - l, logo.height + GAP - t), TEXT,
+                             font=font, fill=TEXT_COLOR)
+    img.save(out)
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    outdir = sys.argv[1]
+    os.makedirs(outdir, exist_ok=True)
+    bg = os.path.join(HERE, "act1-menu-background")
+    for w, h in ((3840, 2160), (1920, 1080)):
+        subprocess.run([bg, f"{w}x{h}", f"--out={os.path.join(outdir, f'background-{w}.png')}"],
+                       check=True, stdout=subprocess.DEVNULL)
+    mark(os.path.join(outdir, "mark.png"))
+    print(f"splash images in {outdir}")
+
+
+if __name__ == "__main__":
+    main()

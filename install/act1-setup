@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Act I — system files, services and the user's configuration, the same for an
+# installed box (act1-install runs this in the new system's chroot) and for the
+# live "Try Act I" system of the ISO (build-iso runs it in the live root while
+# the image is built). Runs as root; the user is created if missing.
+#   act1-setup USER ACT1_REPO_DIR
+# ACT1_REPO_DIR: an Act I git checkout, moved to ~USER/act1 (unless it is already there).
+set -euo pipefail
+A_USER=${1:?usage: act1-setup USER ACT1_REPO_DIR}
+SRC=${2:?usage: act1-setup USER ACT1_REPO_DIR}
+H=/home/$A_USER
+
+# ---- user ----
+id "$A_USER" >/dev/null 2>&1 || useradd -m -s /bin/bash "$A_USER"
+usermod -aG wheel,video,render,input,audio "$A_USER"
+echo "$A_USER ALL=(ALL:ALL) NOPASSWD: ALL" >"/etc/sudoers.d/10-act1-$A_USER"
+chmod 440 "/etc/sudoers.d/10-act1-$A_USER"
+[[ "$(readlink -f "$SRC")" == "$(readlink -f "$H/act1" 2>/dev/null || true)" ]] || mv "$SRC" "$H/act1"
+
+# ---- Act I system files ----
+install -Dm644 "$H/act1/config/udev/"*.rules -t /etc/udev/rules.d/
+install -Dm644 "$H/act1/config/limits/90-act1-priority.conf" -t /etc/security/limits.d/
+install -Dm644 "$H/act1/config/sysctl/90-act1-console.conf" -t /etc/sysctl.d/
+install -Dm644 "$H/act1/config/modules-load/act1-uinput.conf" -t /etc/modules-load.d/
+# Menu → System Time / Keyboard: the local user may set the time zone and the
+# keyboard layout (polkit, no password)
+install -Dm644 "$H/act1/config/polkit/50-act1-timezone.rules" "$H/act1/config/polkit/50-act1-keyboard.rules" \
+    -t /etc/polkit-1/rules.d/
+# HDMI HBR watcher (TrueHD / DTS-HD on Intel; exits by itself on other GPUs).
+install -Dm755 "$H/act1/bin/act1-hdmi-hbr" -t /usr/local/lib/act1/
+install -Dm644 "$H/act1/config/systemd/system/act1-hdmi-hbr.service" -t /etc/systemd/system/
+# Settings → Device Settings → Bluetooth → Bluetooth Power Saving (on by default: no
+# /etc/act1/bluetooth.conf); the service re-applies "off" whenever an adapter comes on.
+install -Dm755 "$H/act1/bin/act1-bt-power" -t /usr/local/lib/act1/
+install -Dm644 "$H/act1/config/systemd/system/act1-bt-power.service" -t /etc/systemd/system/
+# SSH server: off by default (Settings → Device Settings → Network → SSH Server)
+systemctl enable NetworkManager.service bluetooth.service \
+    systemd-timesyncd.service fstrim.timer act1-hdmi-hbr.service act1-bt-power.service >/dev/null 2>&1
+systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
+flatpak remote-add --system --if-not-exists flathub "$H/act1/install/flathub.flatpakrepo" || true
+
+# ---- user configuration (symlinks into the repo, like the reference box) ----
+C=$H/.config
+mkdir -p "$C/quickshell" "$C/act1" "$C/systemd/user/default.target.wants" \
+         "$C/wireplumber/wireplumber.conf.d"
+ln -sfn "$H/act1/config/hypr" "$C/hypr"
+ln -sfn "$H/act1/config/quickshell/act1" "$C/quickshell/act1"
+ln -sf  "$H/act1/config/act1/act1.conf" "$C/act1/act1.conf"
+for u in act1-bt-agent.service act1-keymap.path act1-keymap.service act1-tv-volume.service; do
+    ln -sf "$H/act1/config/systemd/user/$u" "$C/systemd/user/$u"
+done
+for u in act1-bt-agent.service act1-keymap.path act1-tv-volume.service; do
+    ln -sf "$C/systemd/user/$u" "$C/systemd/user/default.target.wants/$u"
+done
+ln -sf "$H/act1/config/wireplumber/wireplumber.conf.d/51-act1-hdmi-default.conf" \
+       "$H/act1/config/wireplumber/wireplumber.conf.d/52-act1-full-volume.conf" \
+       "$C/wireplumber/wireplumber.conf.d/"
+cat >"$H/.bash_profile" <<'EOF'
+#
+# ~/.bash_profile
+#
+
+[[ -f ~/.bashrc ]] && . ~/.bashrc
+
+export PATH="$HOME/act1/bin:$PATH"
+
+# Act I: on tty1 start the session loop (menu <-> Kodi).
+if [[ -z "${WAYLAND_DISPLAY:-}" && "$(tty)" == /dev/tty1 ]]; then
+    act1-session
+fi
+EOF
+chown -R "$A_USER:$A_USER" "$H"

@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Act I — build the offline package repository used by act1-install.
+#
+# Takes the packages in packages*.txt plus all their dependencies, at the
+# versions installed on THIS machine (the tested reference), from the pacman
+# cache or from Act I's own builds: ~/act1-build/kodi/out (kodi-gles with Act I's
+# patches), ~/act1-build/pkgs (other packages built from pkg/, e.g. python-bscpylgtv)
+# and ~/act1-build/extra (linux-cachyos-rc, the Experimental Kernel,
+# downloaded from CachyOS and checked against their signing key). Packages not
+# installed here (other GPU/CPU vendor) are downloaded at the version of the
+# current sync database.
+#   build-repo OUTDIR
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+out=${1:?usage: build-repo OUTDIR}
+cache=/var/cache/pacman/pkg
+pkgdirs=("$HOME/act1-build/kodi/out" "$HOME/act1-build/pkgs" "$HOME/act1-build/extra" "$cache")   # first match wins
+mkdir -p "$out"
+rm -f "$out"/*.pkg.tar.zst "$out"/*.pkg.tar.zst.sig   # no stale versions from an earlier build
+
+lists=("$here"/packages.txt "$here"/packages-intel.txt "$here"/packages-amd.txt)
+wanted=$(grep -hvE '^\s*(#|$)' "${lists[@]}" | sort -u)
+
+# Split: installed here (exact local version) vs. not installed.
+installed=() missing=()
+for p in $wanted; do
+    if pacman -Qq "$p" >/dev/null 2>&1; then installed+=("$p"); else missing+=("$p"); fi
+done
+
+# Dependency closure of the installed ones, resolved against the local db.
+closure=$(python3 -I - "${installed[@]}" <<'EOF'
+import subprocess, sys, re
+info = subprocess.run(["pacman", "-Qi"], capture_output=True, text=True, check=True).stdout
+pkgs, provides = {}, {}
+for block in info.strip().split("\n\n"):
+    f, key = {}, None
+    for line in block.splitlines():
+        m = re.match(r"^(\S[^:]*?)\s*: (.*)$", line)
+        if m:
+            key = m.group(1); f[key] = m.group(2)
+        elif key:
+            f[key] += " " + line.strip()
+    name = f["Name"]
+    deps = [] if f.get("Depends On", "None") == "None" else f["Depends On"].split()
+    pkgs[name] = [re.split(r"[<>=]", d)[0] for d in deps]
+    provides[name] = name
+    if f.get("Provides", "None") != "None":
+        for p in f["Provides"].split():
+            provides.setdefault(re.split(r"[<>=]", p)[0], name)
+seen, todo = set(), list(sys.argv[1:])
+while todo:
+    n = provides.get(todo.pop())
+    if n is None or n in seen:
+        continue
+    seen.add(n); todo.extend(pkgs[n])
+print("\n".join(sorted(seen)))
+EOF
+)
+
+n=0
+for p in $closure; do
+    v=$(pacman -Q "$p" | awk '{print $2}')
+    f=""
+    for d in "${pkgdirs[@]}"; do
+        f=$(ls "$d/$p-$v"-*.pkg.tar.zst 2>/dev/null | head -1 || true)
+        [[ -n "$f" ]] && break
+    done
+    [[ -n "$f" ]] || { echo "not in cache: $p $v (run: pacman -Sw $p)" >&2; exit 1; }
+    cp -u "$f" "$out/"; [[ -f "$f.sig" ]] && cp -u "$f.sig" "$out/"
+    n=$((n + 1))
+done
+echo "copied $n installed packages from the cache"
+
+if ((${#missing[@]})); then
+    echo "downloading (not installed here): ${missing[*]}"
+    # Missing packages and any of their dependencies not installed here.
+    # (pacman downloads as user "alpm": use a directory it can write to)
+    # Files already in pacman's cache (an earlier build) are taken from there: mirrors
+    # drop a version as soon as a newer one is out, while the sync db may be older.
+    files=$(pacman -Sp --print-format '%f' "${missing[@]}")
+    dl=$(sudo mktemp -d /var/tmp/act1-dl.XXXXXX); sudo chmod 755 "$dl"
+    sudo chown alpm "$dl" 2>/dev/null || true
+    sudo pacman -Sw --noconfirm --cachedir "$dl" --cachedir "$cache" "${missing[@]}" >/dev/null
+    for f in $files; do
+        src=""; for d in "$dl" "$cache"; do [[ -f "$d/$f" ]] && { src=$d/$f; break; }; done
+        [[ -n "$src" ]] || { echo "not downloaded: $f" >&2; exit 1; }
+        cp "$src" "$out/"; [[ -f "$src.sig" ]] && cp "$src.sig" "$out/"
+    done
+    sudo rm -rf "$dl"
+fi
+
+# The CachyOS kernel's signature was checked at download (install/build-repo notes);
+# its key is not in Arch's keyring, so a new system could not check it again.
+rm -f "$out"/linux-cachyos-rc-*.sig
+rm -f "$out"/act1.db* "$out"/act1.files*
+repo-add -q "$out/act1.db.tar.zst" "$out"/*.pkg.tar.zst
+echo "repository: $out ($(ls "$out"/*.pkg.tar.zst | wc -l) packages, $(du -sh "$out" | cut -f1))"

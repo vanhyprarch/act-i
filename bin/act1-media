@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Act I — Settings → Multimedia Servers: one set of playback settings for both
+Kodi apps (Jellyfin = Kodi + JellyCon, Plex = Kodi + PlexMod).
+
+    act1-media get              JSON for the menu: current values, choices, GPU decoders
+    act1-media set KEY VALUE    save a menu choice (KEY as in `get`, e.g. quality 20)
+    act1-media kodi [APP]       Kodi settings (id=value per line) for kodi-settings.py;
+                                APP (jellyfin | plex) adds the audio / subtitle languages
+                                where Kodi picks the tracks (Jellyfin: JellyCon leaves it to Kodi;
+                                Plex: PlexMod follows the Plex account's language settings)
+    act1-media reset APP        Settings → Multimedia Servers → Reset Apps: erase APP's Kodi
+                                folder (~/.kodi-jellyfin | ~/.kodi-plex): server connection /
+                                Plex sign-in, database, cache, artwork, Kodi's own settings.
+                                At its next start act1-session builds it again as after a
+                                fresh install (skin, bundled add-ons, Act I's settings, which
+                                stay in settings.conf). Refused while Kodi runs.
+    act1-media addon APP        add-on settings for APP (jellyfin | plex): one line
+                                "ADDON_ID key=value ..." for tools/kodi-addon-settings
+
+The choices live in ~/.config/act1/settings.conf (shared with bin/act1-audio,
+not part of the repository). act1-session applies them at every Kodi start,
+to whichever app starts: the Act I menu always wins over changes made inside
+Kodi or the add-ons. Passthrough is applied by `act1-audio kodi`, which also
+knows which bitstream formats the TV accepts.
+"""
+import json, os, re, subprocess, sys
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+HW = os.path.join(HOME, "act1/bin/act1-hw")
+
+ON_OFF = ["on", "off"]
+# key -> (settings.conf name, allowed values, default; None = from the GPU)
+ITEMS = {
+    "match_frame_rate":  ("MEDIA_MATCH_FRAME_RATE",  ON_OFF, "on"),
+    "match_resolution":  ("MEDIA_MATCH_RESOLUTION",  ON_OFF, "on"),
+    "mode_change_delay": ("MEDIA_MODE_CHANGE_DELAY", ["0", "1", "2", "3", "4", "5"], "0"),
+    "passthrough":       ("MEDIA_PASSTHROUGH",       ON_OFF, "on"),
+    "quality":           ("MEDIA_STREAMING_QUALITY", ["original", "20", "10", "4"], "original"),
+    "direct_play_hevc":  ("MEDIA_DIRECT_PLAY_HEVC",  ON_OFF, None),
+    "direct_play_av1":   ("MEDIA_DIRECT_PLAY_AV1",   ON_OFF, None),
+    "subtitles":         ("MEDIA_SUBTITLES",         ["always", "forced", "off"], "always"),
+    "subtitle_language": ("MEDIA_SUBTITLE_LANGUAGE", None, "English"),
+    "subtitle_size":     ("MEDIA_SUBTITLE_SIZE",     ["small", "medium", "large"], "medium"),
+}
+# Subtitle languages: every name Kodi accepts (kodi/languages.txt, from Kodi's own
+# ISO 639-1 table), the common ones listed first in the menu.
+LANG_FILE = os.path.join(HOME, "act1/kodi/languages.txt")
+COMMON_LANGUAGES = ["English", "Italian", "Spanish", "French", "German", "Portuguese",
+                    "Dutch", "Swedish", "Norwegian", "Danish", "Finnish", "Polish", "Czech",
+                    "Greek", "Turkish", "Russian", "Ukrainian", "Arabic", "Hebrew", "Hindi",
+                    "Japanese", "Korean", "Chinese"]
+
+
+def languages():
+    out = []
+    try:
+        for line in open(LANG_FILE, encoding="utf-8"):
+            if line.strip() and not line.startswith("#"):
+                out.append(line.rstrip("\n").split("\t", 1)[1])
+    except (OSError, IndexError):
+        pass
+    return sorted(out, key=str.lower) or COMMON_LANGUAGES
+
+
+ITEMS["subtitle_language"] = ("MEDIA_SUBTITLE_LANGUAGE", languages(), "English")
+# Audio: the file's default track, its original language, or a language
+ITEMS["audio_language"] = ("MEDIA_AUDIO_LANGUAGE", ["mediadefault", "original"] + languages(),
+                           "mediadefault")
+
+# Streaming quality -> add-on option index.
+# PlexMod stores its 17-step list reversed: 16 = Original ... 0 = 64 kbps.
+PLEX_QUALITY = {"original": "16", "20": "14", "10": "11", "4": "8"}
+# JellyCon max_stream_bitrate enum: 24 = Maximum, 17 = 20, 12 = 10, 6 = 4 Mbps.
+JELLYCON_BITRATE = {"original": "24", "20": "17", "10": "12", "4": "6"}
+
+# Subtitle size -> Kodi subtitles.fontsize (text subtitles; 42 is Kodi's default).
+# Picked by the user on the 98" TV, 2026-12-08.
+SUBTITLE_FONT_SIZE = {"small": "34", "medium": "42", "large": "50"}
+
+# Refresh rates Kodi may switch to (see the whitelist below).
+RATES = [23.976025, 24.0, 25.0, 29.970032, 30.0, 50.0, 59.940063, 60.0]
+RATES_60 = [59.940063, 60.0]
+SIZES = [(3840, 2160), (1920, 1080), (1280, 720)]
+RATES_720 = [50.0, 59.940063, 60.0]        # 720p only at TV rates (as before)
+
+
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(name, value):
+    s = read_settings()
+    s[name] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def gpu_decoders():
+    """Codecs the GPU driver declares it decodes (VA-API), in display order.
+    None if VA-API could not be queried."""
+    try:
+        out = subprocess.run(["vainfo", "--display", "drm"], capture_output=True,
+                             text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    profiles = set(re.findall(r"VAProfile(\w+)\s*:\s*VAEntrypointVLD", out))
+    if not profiles:
+        return None
+    has = lambda prefix: any(p.startswith(prefix) for p in profiles)
+    names = []
+    if has("H264"):
+        names.append("H.264")
+    if "HEVCMain10" in profiles:
+        names.append("HEVC 10-bit")
+    elif has("HEVC"):
+        names.append("HEVC")
+    if has("AV1"):
+        names.append("AV1")
+    if has("VP9"):
+        names.append("VP9")
+    if has("VC1"):
+        names.append("VC-1")
+    if has("MPEG2"):
+        names.append("MPEG-2")
+    return names
+
+
+def values():
+    """Current value of every item (menu choice, else default)."""
+    s = read_settings()
+    gpu = None
+    out = {}
+    for key, (name, allowed, default) in ITEMS.items():
+        v = s.get(name)
+        if v not in allowed:
+            if default is None:
+                if gpu is None:
+                    gpu = gpu_decoders() or []
+                codec = "HEVC 10-bit" if key == "direct_play_hevc" else "AV1"
+                # Detection failed: keep direct play (Kodi falls back to software).
+                v = "on" if (not gpu or codec in gpu) else "off"
+            else:
+                v = default
+        out[key] = v
+    return out
+
+
+def tv_4k():
+    try:
+        return subprocess.run([HW, "TV_4K"], capture_output=True, text=True,
+                              timeout=10).stdout.strip() == "1"
+    except (OSError, subprocess.SubprocessError):
+        return True
+
+
+def mode(w, h, hz):
+    return f"{w:05d}{h:05d}{hz:09.5f}pstd"
+
+
+def video_fixed():
+    """Settings → Device Settings → Video: a mode chosen by hand and "Apply to
+    Multimedia Servers and Moonlight" on → (w, h, hz) Kodi must stay at; else None."""
+    s = read_settings()
+    m = re.fullmatch(r"(\d+)x(\d+)@(\d+)", s.get("VIDEO_MODE", "auto"))
+    if s.get("VIDEO_APPLY_MEDIA") != "on" or not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), float(m.group(3))
+
+
+def kodi_settings(v, app=""):
+    out = {}
+    if app == "jellyfin":
+        # Kodi: "none", "forced_only" (signs / foreign parts), or a language whose
+        # subtitles are shown even when the audio is in that language too.
+        out["locale.subtitlelanguage"] = {"off": "none", "forced": "forced_only"}.get(
+            v["subtitles"], v["subtitle_language"])
+        # Kodi: "mediadefault" (the track flagged default), "original", or a language
+        # (falls back to the default track when the file has none in it)
+        out["locale.audiolanguage"] = v["audio_language"]
+    out["subtitles.fontsize"] = SUBTITLE_FONT_SIZE[v["subtitle_size"]]   # both apps: Kodi's player
+    out.update(kodi_settings_video(v))
+    return out
+
+
+def kodi_settings_video(v):
+    frame_rate = v["match_frame_rate"] == "on"
+    resolution = v["match_resolution"] == "on"
+    out = {"videoscreen.delayrefreshchange": str(int(v["mode_change_delay"]) * 10)}  # 0.1 s
+    fixed = video_fixed()
+    out["videoscreen.screenmode"] = mode(*fixed) if fixed else "DESKTOP"
+    if fixed:
+        out["videoplayer.adjustrefreshrate"] = "0"            # stays at the chosen mode
+        return out
+    if not frame_rate and not resolution:
+        out["videoplayer.adjustrefreshrate"] = "0"            # never change the mode
+        return out
+    out["videoplayer.adjustrefreshrate"] = "2"                # on start/stop of a video
+    if frame_rate and resolution:
+        # Exact size and rate (e.g. 1080p23.976), else 4K at the video's rate.
+        modes = [mode(w, h, r) for w, h in SIZES
+                 for r in (RATES_720 if h == 720 else RATES)]
+        pulldown = False
+    elif frame_rate:
+        # Only the TV's own size, at the video's rate.
+        w, h = SIZES[0] if tv_4k() else SIZES[1]
+        modes = [mode(w, h, r) for r in RATES]
+        pulldown = False
+    else:
+        # Only the video's size, at 60 Hz: 24p via 3:2 pulldown (59.94/60),
+        # 30p doubled. 25/50 fps videos find no 60 Hz match and stay at the
+        # menu's mode (Kodi's whitelist has no "any rate" rule).
+        modes = [mode(w, h, r) for w, h in SIZES for r in RATES_60]
+        pulldown = True
+    out["videoscreen.whitelist"] = ",".join(modes)
+    out["videoscreen.whitelistpulldown"] = "true" if pulldown else "false"
+    out["videoscreen.whitelistdoublerefreshrate"] = "true" if pulldown else "false"
+    return out
+
+
+def addon_settings(app, v):
+    hevc = v["direct_play_hevc"] == "on"
+    av1 = v["direct_play_av1"] == "on"
+    if app == "plex":
+        codecs = ["allow_hevc"] * hevc + ["allow_vc1"] + ["allow_av1"] * av1
+        return "script.plexmod", {
+            "local_quality2": PLEX_QUALITY[v["quality"]],
+            "remote_quality2": PLEX_QUALITY[v["quality"]],
+            # PlexMod reads this list as JSON (no spaces: passed as one shell word)
+            "allowed_codecs": json.dumps(codecs, separators=(",", ":")),
+            "assume_resume": "true",               # Play on a started item resumes
+        }
+    if app == "jellyfin":
+        return "plugin.video.jellycon", {
+            "max_stream_bitrate": JELLYCON_BITRATE[v["quality"]],
+            "force_transcode_h265": "false" if hevc else "true",
+            "force_transcode_av1": "false" if av1 else "true",
+            "forceAutoResume": "true",
+        }
+    return None
+
+
+def reset(app):
+    import shutil
+    if subprocess.run(["pgrep", "-x", "kodi.bin"], capture_output=True).returncode == 0:
+        sys.exit("Jellyfin or Plex is open: close it first")
+    folder = os.path.join(HOME, f".kodi-{app}")
+    if os.path.lexists(folder):
+        shutil.rmtree(folder)
+    print("done")
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "get"
+    if cmd == "get":
+        gpu = gpu_decoders()
+        fixed = video_fixed()
+        print(json.dumps({"values": values(),
+                          "choices": {k: allowed for k, (_, allowed, _) in ITEMS.items()},
+                          "common_languages": [l for l in COMMON_LANGUAGES if l in ITEMS["subtitle_language"][1]],
+                          "gpu": gpu or [],
+                          "video_fixed": f"{fixed[0]}x{fixed[1]} {fixed[2]:g} Hz" if fixed else ""}))
+    elif cmd == "set" and len(argv) == 4 and argv[2] in ITEMS and argv[3] in ITEMS[argv[2]][1]:
+        write_setting(ITEMS[argv[2]][0], argv[3])
+        print(f"{argv[2]}: {argv[3]}")
+    elif cmd == "kodi" and len(argv) <= 3:
+        print("\n".join(f"{k}={v}" for k, v in kodi_settings(values(), argv[2] if len(argv) == 3 else "").items()))
+    elif cmd == "reset" and len(argv) == 3 and argv[2] in ("jellyfin", "plex"):
+        reset(argv[2])
+    elif cmd == "addon" and len(argv) == 3 and addon_settings(argv[2], values()):
+        addon, settings = addon_settings(argv[2], values())
+        print(addon, " ".join(f"{k}={v}" for k, v in settings.items()))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

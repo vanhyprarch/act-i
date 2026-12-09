@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Act I — volume keys change the TV's volume over the network
+(Settings → Audio → Control TV Volume with Volume Keys). For now LG webOS TVs
+only, through bscpylgtv (pkg/python-bscpylgtv).
+
+    act1-tv-volume                   the service (act1-tv-volume.service): reads the
+                                     volume keys of every keyboard / remote, without
+                                     taking them from other programs, and sends them
+                                     to the TV while the switch is on
+    act1-tv-volume status            JSON: {"enabled", "ip", "state"}; state is off,
+                                     no-ip, unreachable, unpaired or connected (TV on
+                                     the network and its key saved)
+    act1-tv-volume enabled           on / off
+    act1-tv-volume enable on|off     the switch
+    act1-tv-volume ip ADDRESS        saves the TV's address and connects; the first time
+                                     the TV asks to allow Act I (accept with its remote)
+    act1-tv-volume find              LG TVs answering on this network (SSDP), one per line
+
+The switch and the address are in ~/.config/act1/settings.conf (TV_VOLUME_CONTROL,
+TV_VOLUME_IP); the key the TV gives at pairing is in ~/.config/act1/lgtv-keys.json
+(mode 600). Neither is part of the repository. Log: ~/.local/state/act1/tv-volume.log.
+
+LG firmware from 2025-26 rejects the signed manifest that bscpylgtv (and most
+webOS clients) send ("403 Pairing rejected: blacklisted certificate detected"),
+so Act I registers with the unsigned part only: the TV asks the user again and
+the audio controls still work.
+"""
+import asyncio, fcntl, ipaddress, json, os, re, socket, struct, sys, time
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+KEYS_FILE = os.path.join(HOME, ".config/act1/lgtv-keys.json")
+LOG = os.path.join(HOME, ".local/state/act1/tv-volume.log")
+PAIR_TIMEOUT = 60                       # seconds to accept the request on the TV
+REPEAT_GAP = 0.12                       # holding a key: at most ~8 steps a second
+
+EV_KEY = 1
+KEY_MUTE, KEY_VOLUMEDOWN, KEY_VOLUMEUP = 113, 114, 115
+EVENT = struct.Struct("llHHi")
+EVIOCGBIT_KEY = 0x80604521              # EVIOCGBIT(EV_KEY, 96): key capability bits
+
+
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(map(str, a)) + "\n")
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------------ settings
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(key, value):
+    s = read_settings()
+    s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def enabled(s=None):
+    return (s or read_settings()).get("TV_VOLUME_CONTROL", "off") == "on"
+
+
+def read_keys():
+    try:
+        return json.load(open(KEYS_FILE))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_key(ip, key):
+    keys = read_keys()
+    keys[ip] = key
+    os.makedirs(os.path.dirname(KEYS_FILE), exist_ok=True)
+    tmp = KEYS_FILE + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(keys, f)
+    os.replace(tmp, KEYS_FILE)
+
+
+# ------------------------------------------------------------------ the TV
+def client_class():
+    from bscpylgtv import WebOsClient
+    from bscpylgtv.manifest import MANIFEST
+    from bscpylgtv.storage_proto import StorageProto
+
+    class KeyStorage(StorageProto):
+        """The pairing key in lgtv-keys.json instead of bscpylgtv's sqlite file."""
+        async def get_key(self, ip):
+            return read_keys().get(ip)
+
+        async def set_key(self, ip, key):
+            save_key(ip, key)
+
+    async def create(ip):
+        c = await WebOsClient.create(ip, storage=KeyStorage(), states=[], ping_interval=20,
+                                     connect_retry_attempts=1, timeout_connect=2)
+        c.manifest = {k: v for k, v in MANIFEST.items() if k not in ("signed", "signatures")}
+        return c
+    return create
+
+
+def reachable(ip):
+    try:
+        socket.create_connection((ip, 3001), timeout=1.5).close()
+        return True
+    except OSError:
+        return False
+
+
+async def connect(ip, timeout):
+    c = await client_class()(ip)
+    try:
+        await asyncio.wait_for(c.connect(), timeout)
+    except BaseException:
+        try:
+            await c.disconnect()
+        except Exception:
+            pass
+        raise
+    return c
+
+
+def status():
+    s = read_settings()
+    ip = s.get("TV_VOLUME_IP", "")
+    out = {"enabled": "on" if enabled(s) else "off", "ip": ip, "state": "connected"}
+    if not enabled(s):
+        out["state"] = "off"
+    elif not ip:
+        out["state"] = "no-ip"
+    elif not reachable(ip):
+        out["state"] = "unreachable"
+    elif ip not in read_keys():
+        out["state"] = "unpaired"
+    # (not registering here: with a key the TV no longer knows it would show its
+    # request on screen just because the Audio page was opened)
+    return out
+
+
+def set_ip(ip):
+    try:
+        ip = str(ipaddress.IPv4Address(ip.strip()))
+    except ValueError:
+        sys.exit("Not a valid address")
+    write_setting("TV_VOLUME_IP", ip)
+    if not reachable(ip):
+        sys.exit("No LG TV answers at " + ip)
+
+    async def pair():
+        c = await connect(ip, PAIR_TIMEOUT)
+        await c.disconnect()
+    try:
+        asyncio.run(pair())
+    except asyncio.TimeoutError:
+        sys.exit("The TV did not answer: accept the request on the TV and try again")
+    except Exception as e:
+        log("pairing with", ip, "failed:", repr(e))
+        sys.exit("The TV refused the connection")
+    log("paired with", ip)
+    print("Connected to the TV")
+
+
+def find():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+    s.settimeout(0.5)
+    s.sendto(b"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\n"
+             b"MX: 2\r\nST: urn:lge-com:service:webos-second-screen:1\r\n\r\n", ("239.255.255.250", 1900))
+    found, end = [], time.time() + 3
+    while time.time() < end:
+        try:
+            data, addr = s.recvfrom(4096)
+        except socket.timeout:
+            continue
+        if b"webos-second-screen" in data and addr[0] not in found:
+            found.append(addr[0])
+    print("\n".join(found))
+
+
+# ------------------------------------------------------------------ the service
+class Service:
+    def __init__(self):
+        self.loop = asyncio.get_running_loop()
+        self.devices = {}               # path -> fd
+        self.last_step = 0.0
+        self.queue = asyncio.Queue()
+        self.client = None
+        self.client_ip = None
+        self.warned = None
+
+    # --- input devices with volume keys (hot-plugged, never grabbed)
+    def scan(self):
+        for n in sorted(os.listdir("/dev/input")):
+            path = f"/dev/input/{n}"
+            if not n.startswith("event") or path in self.devices:
+                continue
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                continue
+            try:
+                bits = fcntl.ioctl(fd, EVIOCGBIT_KEY, bytes(96))
+            except OSError:
+                bits = bytes(96)
+            if not any(bits[k // 8] >> (k % 8) & 1 for k in (KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_MUTE)):
+                os.close(fd)
+                continue
+            self.devices[path] = fd
+            self.loop.add_reader(fd, self.read, path)
+            try:
+                name = open(f"/sys/class/input/{n}/device/name").read().strip()
+            except OSError:
+                name = "?"
+            log("volume keys on", path, name)
+
+    def drop(self, path):
+        fd = self.devices.pop(path)
+        self.loop.remove_reader(fd)
+        os.close(fd)
+        log("gone", path)
+
+    def read(self, path):
+        try:
+            data = os.read(self.devices[path], EVENT.size * 64)
+        except BlockingIOError:
+            return
+        except OSError:
+            self.drop(path)
+            return
+        for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+            _, _, etype, code, value = EVENT.unpack_from(data, i)
+            if etype != EV_KEY or code not in (KEY_VOLUMEUP, KEY_VOLUMEDOWN, KEY_MUTE) or value == 0:
+                continue
+            if code == KEY_MUTE and value != 1:
+                continue
+            now = time.monotonic()
+            if value == 2 and now - self.last_step < REPEAT_GAP:
+                continue
+            self.last_step = now
+            if self.queue.qsize() < 4:  # TV slow or gone: don't pile up steps
+                self.queue.put_nowait(code)
+
+    async def hotplug(self):
+        proc = await asyncio.create_subprocess_exec(
+            "udevadm", "monitor", "--udev", "--subsystem-match=input",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        while line := await proc.stdout.readline():
+            if b" add " in line and b"/event" in line:
+                await asyncio.sleep(0.3)        # let udev set the permissions
+                self.scan()
+
+    # --- the TV
+    async def tv(self):
+        s = read_settings()
+        if not enabled(s):
+            await self.close()          # switched off in the menu
+            return None
+        ip = s.get("TV_VOLUME_IP", "")
+        if not ip or ip not in read_keys():
+            await self.close()
+            if self.warned != ip:
+                log("switch on but no paired TV (address:", ip or "none", ")")
+                self.warned = ip
+            return None                 # never start a pairing request from a key press
+        if self.client and self.client_ip == ip and self.client.is_connected():
+            return self.client
+        await self.close()
+        self.client = await connect(ip, 5)
+        self.client_ip = ip
+        log("connected to", ip)
+        return self.client
+
+    async def close(self):
+        if self.client:
+            try:
+                await self.client.disconnect()
+            except Exception:
+                pass
+        self.client = None
+
+    async def send(self, code):
+        c = await self.tv()
+        if c is None:
+            return
+        if code == KEY_VOLUMEUP:
+            await c.volume_up()
+        elif code == KEY_VOLUMEDOWN:
+            await c.volume_down()
+        else:
+            await c.set_mute(not await c.get_muted())
+
+    async def worker(self):
+        while True:
+            code = await self.queue.get()
+            for attempt in (1, 2):      # a connection the TV dropped: reconnect once
+                try:
+                    await self.send(code)
+                    break
+                except Exception as e:
+                    await self.close()
+                    if attempt == 2:
+                        log("TV not reachable:", repr(e))
+                        while not self.queue.empty():   # stale presses
+                            self.queue.get_nowait()
+
+    async def run(self):
+        self.scan()
+        log("started")
+        await asyncio.gather(self.hotplug(), self.worker())
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else "service"
+    if cmd == "service" and len(argv) <= 2:
+        async def go():
+            await Service().run()
+        asyncio.run(go())
+    elif cmd == "status" and len(argv) == 2:
+        print(json.dumps(status()))
+    elif cmd == "enabled" and len(argv) == 2:
+        print("on" if enabled() else "off")
+    elif cmd == "enable" and len(argv) == 3 and argv[2] in ("on", "off"):
+        write_setting("TV_VOLUME_CONTROL", argv[2])
+        print(f"Control TV Volume with Volume Keys: {argv[2].capitalize()}")
+    elif cmd == "ip" and len(argv) == 3:
+        set_ip(argv[2])
+    elif cmd == "find" and len(argv) == 2:
+        find()
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Act I — one live initramfs for both kernels of the ISO (used by install/build-iso).
+
+    act1-initramfs-combine MAIN.img OTHER.img
+
+Adds to MAIN.img (Arch's kernel) the kernel modules of OTHER.img (the CachyOS
+kernel) and any firmware file MAIN lacks, then deletes OTHER.img: every boot entry
+of the ISO then loads MAIN.img.
+
+Why: Ventoy's normal mode, for an Arch ISO with a systemd-boot menu, assumes one
+kernel. It takes the initramfs of the first menu entry and serves it, with its own
+hook added, in place of arch/boot/x86_64/initramfs-linux.img; any other initramfs is
+left without the hook. With two initramfs files every entry failed (wrong modules
+for the kernel → no USB driver, or the ISO not found). Tested 2026-12-09 in QEMU
+with Ventoy 1.1.19: normal mode, GRUB2 mode and the ISO written to a stick.
+
+Layout of the result: MAIN's first (uncompressed) cpio, then OTHER's modules as
+another uncompressed cpio, then MAIN's compressed cpio. Ventoy re-extracts the
+initramfs with busybox and can only follow uncompressed archives up to the first
+compressed one, so the added archive must come before it. The kernel takes any order.
+"""
+import lzma, os, struct, sys
+
+HDR = 110                               # newc header: "070701" + 13 fields of 8 hex digits
+
+
+def align4(n):
+    return (n + 3) & ~3
+
+
+def read_cpio(data, off):
+    """Entries of the newc archive at off: ([(name, fields, body)], end offset)."""
+    out = []
+    while True:
+        if data[off:off + 6] not in (b"070701", b"070702"):
+            raise ValueError(f"no cpio header at {off}")
+        fields = [int(data[off + 6 + 8 * i:off + 14 + 8 * i], 16) for i in range(13)]
+        namesize, filesize = fields[11], fields[6]
+        name = data[off + HDR:off + HDR + namesize - 1].decode()
+        body_at = align4(off + HDR + namesize)
+        body = data[body_at:body_at + filesize]
+        off = align4(body_at + filesize)
+        if name == "TRAILER!!!":
+            return out, off
+        out.append((name, fields, body))
+
+
+def split(image):
+    """(uncompressed cpio entries, offset of the compressed part, its entries)."""
+    early, off = [], 0
+    while off < len(image) and image[off:off + 6] in (b"070701", b"070702"):
+        entries, off = read_cpio(image, off)
+        early += entries
+        while off < len(image) and image[off] == 0:
+            off += 1
+    rest = image[off:]
+    if rest[:6] == b"\xfd7zXZ\x00":
+        main = lzma.decompress(rest)
+    elif rest[:4] == b"\x28\xb5\x2f\xfd":
+        from compression import zstd
+        main = zstd.decompress(rest)
+    else:
+        raise ValueError("compressed part is neither xz nor zstd")
+    entries, _ = read_cpio(main, 0)
+    return early, off, entries
+
+
+def write_cpio(entries):
+    out, ino = bytearray(), 1
+    for name, fields, body in entries + [("TRAILER!!!", [0] * 13, b"")]:
+        f = list(fields)
+        f[0] = ino if name != "TRAILER!!!" else 0
+        f[6], f[11] = len(body), len(name) + 1
+        ino += 1
+        out += b"070701" + b"".join(b"%08X" % v for v in f) + name.encode() + b"\0"
+        out += b"\0" * (align4(len(out)) - len(out))
+        out += body
+        out += b"\0" * (align4(len(out)) - len(out))
+    out += b"\0" * (-len(out) % 512)
+    return bytes(out)
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.exit(__doc__)
+    main_path, other_path = argv[1], argv[2]
+    main_img, other_img = open(main_path, "rb").read(), open(other_path, "rb").read()
+    m_early, m_off, m_main = split(main_img)
+    o_early, _, o_main = split(other_img)
+
+    have = {name for name, _, _ in m_early + m_main}
+    kvers = {name.split("/")[3] for name, _, _ in o_early + o_main
+             if name.startswith("usr/lib/modules/") and name.count("/") >= 4}
+    if len(kvers) != 1:
+        sys.exit(f"{other_path}: expected one kernel's modules, found {sorted(kvers)}")
+    kver = kvers.pop()
+    if f"usr/lib/modules/{kver}" in have:
+        sys.exit(f"{main_path} already has the modules of {kver}")
+    added = [e for e in o_early + o_main
+             if e[0].startswith(f"usr/lib/modules/{kver}")
+             or (e[0].startswith("usr/lib/firmware/") and e[0] not in have)]
+    for name, fields, _ in added:
+        if fields[1] & 0o170000 == 0o100000 and fields[4] > 1:
+            sys.exit(f"{other_path}: hard link {name} not supported")
+    # The kernel does not create parent directories: add those that the archives
+    # before this one (MAIN's uncompressed part) do not have.
+    before = {name for name, _, _ in m_early} | {name for name, _, _ in added}
+    for name, _, _ in list(added):
+        parent = os.path.dirname(name)
+        while parent and parent not in before:
+            added.append((parent, [0, 0o40755, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0], b""))
+            before.add(parent)
+            parent = os.path.dirname(parent)
+    added.sort(key=lambda e: e[0])      # parents before their files
+
+    combined = main_img[:m_off] + write_cpio(added) + main_img[m_off:]
+    tmp = main_path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(combined)
+    os.replace(tmp, main_path)
+    os.remove(other_path)
+    print(f"{main_path}: + {len(added)} entries from {os.path.basename(other_path)} ({kver}), "
+          f"{len(main_img) // 2**20} → {len(combined) // 2**20} MiB; {other_path} removed")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

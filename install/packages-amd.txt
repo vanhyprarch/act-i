@@ -1,0 +1,3 @@
+# Act I — AMD GPU/CPU (VA-API for radeonsi is part of mesa)
+vulkan-radeon
+amd-ucode

@@ -1,0 +1,27 @@
+--- a/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp	2026-12-02 09:17:17.577197843 +0100
++++ b/xbmc/cores/AudioEngine/Sinks/AESinkALSA.cpp	2026-12-02 09:17:17.591459915 +0100
+@@ -198,6 +198,24 @@
+   {
+     /* ask for the actual map */
+     snd_pcm_chmap_t* actualMap = snd_pcm_get_chmap(m_pcm);
++    /* Act I: an HDMI device reports a map of only UNKNOWN channels while its ELD
++     * is invalid, e.g. during the modeset of a refresh rate / HDR switch at the
++     * start of a film. Treat that as "no map" (standard layout) instead of an
++     * invalid layout that makes ActiveAE fall back to another device. */
++    if (actualMap)
++    {
++      bool known = false;
++      for (unsigned int i = 0; i < actualMap->channels; ++i)
++        if (actualMap->pos[i] != SND_CHMAP_UNKNOWN && actualMap->pos[i] != SND_CHMAP_NA)
++          known = true;
++      if (!known)
++      {
++        CLog::Log(LOGINFO, "CAESinkALSA::GetChannelLayout - ALSA map has no known channel "
++                           "(ELD not valid yet?), using the standard layout");
++        free(actualMap);
++        actualMap = nullptr;
++      }
++    }
+     if (actualMap)
+     {
+       alsaMapStr = ALSAchmapToString(actualMap);

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I — "Keep Kodi Volume at 100%" (Settings → Audio, default on) or "Control
+     TV Volume with Volume Keys" (bin/act1-tv-volume): Kodi's volume keys do nothing,
+     the TV / amplifier sets the volume. Linked into userdata/keymaps by
+     bin/act1-session before each Kodi start while either switch is on, removed when
+     both are off. Covers every volume / mute key of Kodi's default
+     keymaps (keyboard.xml, remote.xml: all in <global>). -->
+<keymap>
+	<global>
+		<keyboard>
+			<volume_up>noop</volume_up>
+			<volume_down>noop</volume_down>
+			<volume_mute>noop</volume_mute>
+			<plus>noop</plus>
+			<minus>noop</minus>
+			<equals>noop</equals>
+			<numpadplus>noop</numpadplus>
+			<numpadminus>noop</numpadminus>
+			<f10>noop</f10>
+			<f9>noop</f9>
+			<f8>noop</f8>
+		</keyboard>
+		<remote>
+			<volumeplus>noop</volumeplus>
+			<volumeminus>noop</volumeminus>
+			<mute>noop</mute>
+		</remote>
+	</global>
+</keymap>

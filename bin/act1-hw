@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Act I — describe the hardware the rest of Act I adapts to.
+# Prints KEY=VALUE lines (no spaces in values: safe to source):
+#   GPU_DRIVER     kernel driver of the GPU driving the TV: i915 | xe | amdgpu | ...
+#   GPU_VENDOR     intel | amd | nvidia | other
+#   CONNECTOR      connected output, HDMI first (e.g. HDMI-A-1); empty if none
+#   TV_4K          1 if the TV offers 3840x2160, else 0
+#   KODI_AUDIO     ALSA HDMI device of the connected TV, Kodi syntax
+#                  (e.g. ALSA:hdmi:CARD=PCH,DEV=0); empty if not found
+#   act1-hw            all keys
+#   act1-hw KEY        just the value of KEY
+set -u
+
+connector="" card_dir=""
+for status in /sys/class/drm/card*-HDMI-A-*/status /sys/class/drm/card*-DP-*/status; do
+    [[ -r "$status" && "$(cat "$status")" == connected ]] || continue
+    card_dir=${status%/status}
+    connector=${card_dir##*/}; connector=${connector#card*-}
+    break
+done
+
+gpu_driver=""
+if [[ -n "$card_dir" ]]; then
+    gpu_driver=$(basename "$(readlink -f "$card_dir/device/device/driver" 2>/dev/null)")
+else
+    for d in /sys/class/drm/card[0-9]*; do
+        [[ -e "$d/device/driver" && "$d" != *-* ]] || continue
+        gpu_driver=$(basename "$(readlink -f "$d/device/driver")"); break
+    done
+fi
+case "$gpu_driver" in
+    i915|xe) gpu_vendor=intel ;;
+    amdgpu)  gpu_vendor=amd ;;
+    nvidia|nouveau) gpu_vendor=nvidia ;;
+    *)       gpu_vendor=other ;;
+esac
+
+tv_4k=0
+[[ -n "$card_dir" ]] && grep -qx 3840x2160 "$card_dir/modes" 2>/dev/null && tv_4k=1
+
+# HDMI audio: every HDA HDMI codec exposes one "HDMI/DP,pcm=N Jack" control per
+# PCM; ALSA's hdmi:CARD=X,DEV=i is the i-th of those PCMs in ascending order.
+kodi_audio=""
+for cardp in /proc/asound/card[0-9]*; do
+    n=${cardp##*card}; id=$(cat "$cardp/id" 2>/dev/null) || continue
+    mapfile -t jacks < <(amixer -c "$n" controls 2>/dev/null |
+        sed -n "s/^numid=\([0-9]*\),iface=CARD,name='HDMI\/DP,pcm=\([0-9]*\) Jack'.*/\2 \1/p" | sort -n)
+    i=0
+    for j in "${jacks[@]}"; do
+        numid=${j#* }
+        if amixer -c "$n" cget "numid=$numid" 2>/dev/null | grep -q ': values=on'; then
+            kodi_audio="ALSA:hdmi:CARD=$id,DEV=$i"; break 2
+        fi
+        i=$((i + 1))
+    done
+done
+
+out() {
+    case "${1:-}" in
+        GPU_DRIVER)  echo "$gpu_driver" ;;
+        GPU_VENDOR)  echo "$gpu_vendor" ;;
+        CONNECTOR)   echo "$connector" ;;
+        TV_4K)       echo "$tv_4k" ;;
+        KODI_AUDIO)  echo "$kodi_audio" ;;
+        "")
+            for k in GPU_DRIVER GPU_VENDOR CONNECTOR TV_4K KODI_AUDIO; do
+                echo "$k=$(out "$k")"   # values never contain spaces
+            done ;;
+        *) echo "unknown key: $1" >&2; return 2 ;;
+    esac
+}
+out "${1:-}"

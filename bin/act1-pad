@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""Act I — game controllers drive the Act I menu; Home held 2 s closes an app.
+
+Started with Hyprland (config/hypr/hyprland.lua), ends with it. Reads every game
+controller (evdev joystick nodes, hot-plugged) without grabbing it, and types on
+a virtual keyboard (uinput) only while the menu has the focus, so apps that read
+the controller themselves never get the same press twice:
+
+    D-pad / left stick    arrows (held = the menu's own key repeat)
+    bottom button (SOUTH) Enter       right button (EAST) Esc
+    left button (WEST)    Delete      top button (NORTH)  Insert
+                          (on-screen keyboard: erase / space; other pages ignore them)
+    Home held 2 s         close the app on screen (bin/act1-close-app), in apps too
+
+Buttons by position (Linux BTN_SOUTH/EAST): A/B on Xbox, Cross/Circle on
+PlayStation, B/A on Switch pads. Moonlight runs without Hyprland and handles
+controllers itself. Log: ~/.local/state/act1/pad.log
+
+    act1-pad --kodi   Kodi (JellyCon, PlexMod) runs without Hyprland and reads the
+    keyboard only: bin/act1-session starts this mode next to it, so any controller
+    drives Kodi with no per-model button map. Only D-pad / left stick (arrows),
+    bottom button (Enter: select) and right button (Esc: back; it stops a playing
+    video, kodi/keymaps/act1.xml). Ends with its parent (the session).
+"""
+import ctypes, fcntl, json, os, select, signal, socket, struct, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+LOG = os.path.expanduser("~/.local/state/act1/pad.log")
+
+EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
+KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN = 1, 28, 103, 105, 106, 108
+KEY_INSERT, KEY_DELETE = 110, 111
+BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_MODE = 0x130, 0x131, 0x133, 0x134, 0x13C
+BTN_DPAD = {0x220: KEY_UP, 0x221: KEY_DOWN, 0x222: KEY_LEFT, 0x223: KEY_RIGHT}
+ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y = 0x00, 0x01, 0x10, 0x11
+BUTTONS = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC, BTN_WEST: KEY_DELETE, BTN_NORTH: KEY_INSERT}
+KEYS = (KEY_ESC, KEY_ENTER, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_DOWN, KEY_INSERT, KEY_DELETE)
+HOLD_HOME = 2.0
+STICK_ON, STICK_OFF = 0.6, 0.35       # share of full tilt to press / release (hysteresis)
+
+UI_SET_EVBIT, UI_SET_KEYBIT, UI_DEV_SETUP, UI_DEV_CREATE = 0x40045564, 0x40045565, 0x405C5503, 0x5501
+EVIOCGABS = 0x80184540                  # + axis: struct input_absinfo (6 x int32)
+EVENT = struct.Struct("llHHi")
+
+
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(map(str, a)) + "\n")
+    except OSError:
+        pass
+
+
+class Keyboard:
+    """Virtual keyboard; a key stays down while any source holds it."""
+    def __init__(self):
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+        for k in KEYS:
+            fcntl.ioctl(self.fd, UI_SET_KEYBIT, k)
+        fcntl.ioctl(self.fd, UI_DEV_SETUP,
+                    struct.pack("HHHH80sI", 6, 0x1D6B, 0xAC71, 1, b"Act I controller keys", 0))
+        fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        self.held = {}                  # key -> set of sources
+
+    def _emit(self, key, value):
+        os.write(self.fd, EVENT.pack(0, 0, EV_KEY, key, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
+
+    def set(self, source, key, down):
+        s = self.held.setdefault(key, set())
+        before = bool(s)
+        (s.add if down else s.discard)(source)
+        if bool(s) != before:
+            self._emit(key, 1 if s else 0)
+
+    def release_all(self):
+        for key, s in self.held.items():
+            if s:
+                s.clear()
+                self._emit(key, 0)
+
+
+class Pad:
+    def __init__(self, path):
+        self.path = path
+        self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        self.name = open(f"/sys/class/input/{os.path.basename(path)}/device/name").read().strip()
+        self.range = {}
+        for axis in (ABS_X, ABS_Y):
+            try:
+                buf = fcntl.ioctl(self.fd, EVIOCGABS + axis, bytes(24))
+                _, lo, hi = struct.unpack("iii", buf[:12])
+                if hi > lo:
+                    self.range[axis] = (lo, hi)
+            except OSError:
+                pass
+        self.stick = {ABS_X: 0.0, ABS_Y: 0.0}
+        self.stick_key = None
+        self.home_since = None
+
+    def src(self, what):
+        return f"{self.path}:{what}"
+
+
+def is_joystick(path):
+    try:
+        rdev = os.stat(path).st_rdev
+        data = open(f"/run/udev/data/c{os.major(rdev)}:{os.minor(rdev)}").read()
+    except OSError:
+        return False
+    return "E:ID_INPUT_JOYSTICK=1" in data
+
+
+class Act1Pad:
+    def __init__(self, kodi=False):
+        self.kb = Keyboard()
+        self.pads = {}                  # fd -> Pad
+        self.menu = True                # the Act I menu has the focus (no app window)
+        self.kodi = kodi
+        self.buttons = {BTN_SOUTH: KEY_ENTER, BTN_EAST: KEY_ESC} if kodi else BUTTONS
+        self.udev = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=input"],
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.hypr = None
+        if not kodi:
+            self.hyprland()
+        self.scan()
+
+    def hyprland(self):
+        sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+        run = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+        self.hypr = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.hypr.connect(f"{run}/hypr/{sig}/.socket2.sock")
+        self.hypr_buf = b""
+        try:
+            w = json.loads(subprocess.run(["hyprctl", "activewindow", "-j"], capture_output=True,
+                                          text=True, timeout=5).stdout or "{}")
+            self.menu = not w.get("address")
+        except (ValueError, subprocess.SubprocessError):
+            pass
+
+    # ------------------------------------------------------------ devices
+    def scan(self):
+        known = {p.path for p in self.pads.values()}
+        for n in sorted(os.listdir("/dev/input")):
+            path = f"/dev/input/{n}"
+            if n.startswith("event") and path not in known and is_joystick(path):
+                try:
+                    pad = Pad(path)
+                except OSError as e:
+                    log("cannot open", path, e)
+                    continue
+                self.pads[pad.fd] = pad
+                log("controller", path, pad.name)
+
+    def drop(self, pad):
+        for what in ("hatx", "haty", "stick", *BUTTONS, *BTN_DPAD):
+            for key in KEYS:
+                self.kb.set(pad.src(what), key, False)
+        os.close(pad.fd)
+        del self.pads[pad.fd]
+        log("gone", pad.path, pad.name)
+
+    # ------------------------------------------------------------ focus
+    def hypr_events(self):
+        data = self.hypr.recv(4096)
+        if not data:
+            log("Hyprland gone: exit")
+            sys.exit(0)
+        self.hypr_buf += data
+        *lines, self.hypr_buf = self.hypr_buf.split(b"\n")
+        for line in lines:
+            if line.startswith(b"activewindowv2>>"):
+                addr = line.split(b">>", 1)[1].strip(b", ")
+                menu = not addr
+                if menu != self.menu:
+                    self.menu = menu
+                    if not menu:
+                        self.kb.release_all()
+
+    # ------------------------------------------------------------ input
+    def key(self, pad, what, key, down):
+        if down and not self.menu:
+            return
+        self.kb.set(pad.src(what), key, down)
+
+    def hat(self, pad, what, value, neg, pos):
+        self.key(pad, what, neg, value < 0)
+        self.key(pad, what, pos, value > 0)
+
+    def stick(self, pad, axis, value):
+        lo, hi = pad.range.get(axis, (-32768, 32767))
+        mid, half = (lo + hi) / 2, (hi - lo) / 2
+        pad.stick[axis] = (value - mid) / half
+        x, y = pad.stick[ABS_X], pad.stick[ABS_Y]
+        if pad.stick_key is None:
+            want = None
+            if max(abs(x), abs(y)) >= STICK_ON:
+                if abs(x) > abs(y):
+                    want = KEY_RIGHT if x > 0 else KEY_LEFT
+                else:
+                    want = KEY_DOWN if y > 0 else KEY_UP
+        else:
+            k = pad.stick_key
+            along = {KEY_RIGHT: x, KEY_LEFT: -x, KEY_DOWN: y, KEY_UP: -y}[k]
+            want = k if along > STICK_OFF else None
+        if want != pad.stick_key:
+            if pad.stick_key is not None:
+                self.kb.set(pad.src("stick"), pad.stick_key, False)
+            pad.stick_key = want if self.menu else None
+            if pad.stick_key is not None:
+                self.kb.set(pad.src("stick"), want, True)
+
+    def read(self, pad):
+        try:
+            data = os.read(pad.fd, EVENT.size * 64)
+        except BlockingIOError:
+            return
+        except OSError:
+            self.drop(pad)
+            return
+        for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+            _, _, typ, code, value = EVENT.unpack_from(data, i)
+            if typ == EV_KEY:
+                if value == 2:
+                    continue                                    # kernel autorepeat
+                if code in self.buttons:
+                    self.key(pad, code, self.buttons[code], value == 1)
+                elif code in BTN_DPAD:
+                    self.key(pad, code, BTN_DPAD[code], value == 1)
+                elif code == BTN_MODE and not self.kodi:
+                    pad.home_since = time.monotonic() if value else None
+            elif typ == EV_ABS:
+                if code == ABS_HAT0X:
+                    self.hat(pad, "hatx", value, KEY_LEFT, KEY_RIGHT)
+                elif code == ABS_HAT0Y:
+                    self.hat(pad, "haty", value, KEY_UP, KEY_DOWN)
+                elif code in (ABS_X, ABS_Y):
+                    self.stick(pad, code, value)
+
+    def home_timers(self):
+        """Seconds to the next Home deadline (None: none pending); fire the due ones."""
+        now, nxt = time.monotonic(), None
+        for pad in self.pads.values():
+            if pad.home_since is None:
+                continue
+            left = pad.home_since + HOLD_HOME - now
+            if left <= 0:
+                pad.home_since = None
+                if not self.menu:
+                    log("Home held: closing the app")
+                    subprocess.Popen([os.path.join(HERE, "act1-close-app")], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                nxt = left if nxt is None else min(nxt, left)
+        return nxt
+
+    def run(self):
+        log("started for Kodi" if self.kodi else f"started; menu focused: {self.menu}")
+        while True:
+            timeout = self.home_timers()
+            fds = [*filter(None, [self.hypr]), self.udev.stdout, *self.pads]
+            ready, _, _ = select.select(fds, [], [], timeout)
+            for r in ready:
+                if r is self.hypr:
+                    self.hypr_events()
+                elif r is self.udev.stdout:
+                    if not self.udev.stdout.readline():
+                        sys.exit("udevadm monitor ended")
+                    self.scan()
+                else:
+                    self.read(self.pads[r])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--kodi"]):
+        sys.exit(__doc__)
+    kodi = sys.argv[1:] == ["--kodi"]
+    if kodi:   # never outlive the session: a stray virtual keyboard would type twice in the menu
+        ctypes.CDLL(None, use_errno=True).prctl(1, 15)          # PR_SET_PDEATHSIG, SIGTERM
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))   # run the cleanup below
+    app = Act1Pad(kodi)
+    try:
+        app.run()
+    finally:
+        app.udev.terminate()

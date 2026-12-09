@@ -1,0 +1,10 @@
+[Unit]
+Description=Act I: volume keys change the TV volume (Settings → Audio, LG webOS)
+
+[Service]
+ExecStart=%h/act1/bin/act1-tv-volume
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

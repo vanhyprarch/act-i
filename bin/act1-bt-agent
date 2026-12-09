@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Act I — BlueZ pairing agent for a box with no keyboard/screen prompts.
+
+Registers as the default agent with NoInputNoOutput capability, so game
+controllers pair with "Just Works" from the Act I menu. Everything is
+auto-accepted (home appliance on a trusted LAN). Based on BlueZ test-agent.
+"""
+import sys
+import dbus
+import dbus.service
+import dbus.mainloop.glib
+from gi.repository import GLib
+
+BUS = "org.bluez"
+AGENT_IFACE = "org.bluez.Agent1"
+PATH = "/act1/agent"
+
+
+def log(*a):
+    print("act1-bt-agent:", *a, flush=True)
+
+
+def trust(device):
+    try:
+        props = dbus.Interface(dbus.SystemBus().get_object(BUS, device),
+                               "org.freedesktop.DBus.Properties")
+        props.Set("org.bluez.Device1", "Trusted", True)
+    except dbus.DBusException as e:
+        log("could not trust", device, e)
+
+
+class Agent(dbus.service.Object):
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Release(self):
+        log("released")
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def AuthorizeService(self, device, uuid):
+        log("authorize service", device, uuid)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="s")
+    def RequestPinCode(self, device):
+        log("pin code requested", device, "-> 0000")
+        trust(device)
+        return "0000"
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="u")
+    def RequestPasskey(self, device):
+        log("passkey requested", device, "-> 0")
+        trust(device)
+        return dbus.UInt32(0)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
+    def DisplayPasskey(self, device, passkey, entered):
+        log("display passkey", device, passkey)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
+    def DisplayPinCode(self, device, pincode):
+        log("display pin", device, pincode)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="")
+    def RequestConfirmation(self, device, passkey):
+        log("confirm", device, passkey, "-> yes")
+        trust(device)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
+    def RequestAuthorization(self, device):
+        log("authorize", device, "-> yes")
+        trust(device)
+
+    @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
+    def Cancel(self):
+        log("cancelled")
+
+
+def register(bus):
+    mgr = dbus.Interface(bus.get_object(BUS, "/org/bluez"), "org.bluez.AgentManager1")
+    mgr.RegisterAgent(PATH, "NoInputNoOutput")
+    mgr.RequestDefaultAgent(PATH)
+    log("registered as default agent (NoInputNoOutput)")
+
+
+def main():
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    Agent(bus, PATH)
+    try:
+        register(bus)
+    except dbus.DBusException as e:
+        log("registration failed:", e)
+        sys.exit(1)
+    # Re-register if bluetoothd restarts.
+    bus.add_signal_receiver(
+        lambda name, old, new: new and register(bus),
+        signal_name="NameOwnerChanged", dbus_interface="org.freedesktop.DBus",
+        arg0=BUS)
+    GLib.MainLoop().run()
+
+
+if __name__ == "__main__":
+    main()
