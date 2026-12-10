@@ -7,6 +7,7 @@ Kodi's home screen is black, so Kodi's own menus are never seen. If the add-on
 is not installed, Kodi stays open normally (to install / set it up).
 """
 import os
+import socket
 
 import xbmc
 import xbmcaddon
@@ -21,6 +22,29 @@ def log(msg):
 # Kodi stopped, KODI_ADDON_SETTINGS; this is a second line of defence).
 APP_SETTINGS = {"script.plexmod": {"ensure_lastused": "false", "auto_update_check": "false",
                                    "update_check_startup": "false"}}
+
+
+TV_VOLUME_SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"),
+                                "act1/tv-volume.sock")
+
+
+class Act1Monitor(xbmc.Monitor):
+    """Control TV Volume with Volume Keys: Kodi grabs the keyboards, so its keymap
+    (kodi/keymaps-optional/act1-tv-volume-keys.xml) sends the volume keys here as
+    NotifyAll(service.act1,tv_volume_up|down|mute); they go on to act1-tv-volume."""
+
+    def __init__(self):
+        super().__init__()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+
+    def onNotification(self, sender, method, data):
+        if sender != "service.act1" or not method.startswith("Other.tv_volume_"):
+            return
+        key = method[len("Other.tv_volume_"):]
+        try:
+            self.sock.sendto(key.encode(), TV_VOLUME_SOCKET)
+        except OSError as e:
+            log(f"TV volume key {key}: {e}")
 
 
 class AppMode:
@@ -97,7 +121,7 @@ class AppMode:
 
 if __name__ == "__main__":
     log("started")
-    monitor = xbmc.Monitor()
+    monitor = Act1Monitor()
     launch = os.environ.get("ACT1_KODI_LAUNCH", "").strip()
     app = AppMode(launch) if launch else None
     jf_home, jf_next = None, 0.0

@@ -15,6 +15,10 @@ only, through bscpylgtv (pkg/python-bscpylgtv).
     act1-tv-volume ip ADDRESS        saves the TV's address and connects; the first time
                                      the TV asks to allow Act I (accept with its remote)
     act1-tv-volume find              LG TVs answering on this network (SSDP), one per line
+    act1-tv-volume key up|down|mute  a volume key from a program that holds the keyboard
+                                     (Kodi on GBM grabs every input device: service.act1
+                                     forwards its volume keys here, kodi/keymaps-optional/
+                                     act1-tv-volume-keys.xml), through the service's socket
 
 The switch and the address are in ~/.config/act1/settings.conf (TV_VOLUME_CONTROL,
 TV_VOLUME_IP); the key the TV gives at pairing is in ~/.config/act1/lgtv-keys.json
@@ -31,6 +35,8 @@ HOME = os.path.expanduser("~")
 SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
 KEYS_FILE = os.path.join(HOME, ".config/act1/lgtv-keys.json")
 LOG = os.path.join(HOME, ".local/state/act1/tv-volume.log")
+SOCKET = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "act1/tv-volume.sock")
+KEYS = {"up": 115, "down": 114, "mute": 113}   # KEY_VOLUMEUP / KEY_VOLUMEDOWN / KEY_MUTE
 PAIR_TIMEOUT = 60                       # seconds to accept the request on the TV
 REPEAT_GAP = 0.12                       # holding a key: at most ~8 steps a second
 
@@ -322,7 +328,37 @@ class Service:
                         while not self.queue.empty():   # stale presses
                             self.queue.get_nowait()
 
+    def control(self, sock):
+        """A key forwarded by a program that holds the keyboard (act1-tv-volume key)."""
+        try:
+            msg = sock.recv(64).decode(errors="replace").strip()
+        except OSError:
+            return
+        code = KEYS.get(msg)
+        if code is None:
+            return
+        now = time.monotonic()
+        if code != KEY_MUTE and now - self.last_step < REPEAT_GAP:
+            return                      # a held key: same pace as the keyboard's own
+        self.last_step = now
+        if self.queue.qsize() < 4:
+            self.queue.put_nowait(code)
+
+    def open_socket(self):
+        os.makedirs(os.path.dirname(SOCKET), exist_ok=True)
+        try:
+            os.unlink(SOCKET)
+        except FileNotFoundError:
+            pass
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        sock.bind(SOCKET)
+        os.chmod(SOCKET, 0o600)
+        sock.setblocking(False)
+        self.loop.add_reader(sock.fileno(), self.control, sock)
+        self.sock = sock
+
     async def run(self):
+        self.open_socket()
         self.scan()
         log("started")
         await asyncio.gather(self.hotplug(), self.worker())
@@ -343,6 +379,12 @@ def main(argv):
         print(f"Control TV Volume with Volume Keys: {argv[2].capitalize()}")
     elif cmd == "ip" and len(argv) == 3:
         set_ip(argv[2])
+    elif cmd == "key" and len(argv) == 3 and argv[2] in KEYS:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            s.sendto(argv[2].encode(), SOCKET)
+        except OSError:
+            sys.exit("act1-tv-volume service not running")
     elif cmd == "find" and len(argv) == 2:
         find()
     else:

@@ -34,6 +34,10 @@ ShellRoot {
             if (appRunning || userApp.running) return;
             userApp.command = ["act1-apps", "launch", key.slice(4)];
             userApp.running = true;
+        } else if (key.startsWith("web:")) {
+            if (appRunning || webApp.running) return;
+            webApp.command = ["act1-webapps", "launch", key.slice(4)];
+            webApp.running = true;
         } else if (key === "youtube") {
             if (youtubeRunning || youtube.running) return;
             youtube.running = true;
@@ -77,6 +81,13 @@ ShellRoot {
     // holding Esc for 2 s closes it (config/hypr/hyprland.lua, bin/act1-close-app).
     Process {
         id: userApp
+        onExited: root.status = ""
+    }
+
+    // Web apps (Settings → Apps → Web Apps): Google Chrome in kiosk mode, kept
+    // fullscreen by bin/act1-webapps; Esc held for 2 s closes it like any app.
+    Process {
+        id: webApp
         onExited: root.status = ""
     }
 
@@ -216,6 +227,12 @@ ShellRoot {
         AppHdrPage {
             anchors.fill: parent
             visible: root.page === "apphdr"
+            focus: visible
+            onBack: root.page = "apps"
+        }
+        WebAppsPage {
+            anchors.fill: parent
+            visible: root.page === "webapps"
             focus: visible
             onBack: root.page = "apps"
         }

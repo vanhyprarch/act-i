@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Act I — web apps: streaming services in Google Chrome (Settings → Apps → Web Apps).
+
+    act1-webapps list            JSON for the menu: the catalogue with on/off, Chrome present
+    act1-webapps home            JSON for the Home screen: the web apps that are on
+    act1-webapps enable ID       turn a web app on (installs Google Chrome first if needed)
+    act1-webapps disable ID      turn it off and erase its profile (sign-in included); with
+                                 every web app off, Google Chrome is uninstalled
+    act1-webapps launch ID       open it in Chrome, kiosk mode, inside the menu's Hyprland;
+                                 returns when it has closed
+
+Updates: act1-webapps-update.timer (system, daily) runs `flatpak update` on that
+installation only; Google Chrome is a browser on the internet, so unlike the rest of Act I
+it is kept current without asking.
+
+Google Chrome is proprietary: it is installed only while at least one web app is on, from
+Flathub (com.google.Chrome, which downloads Chrome from Google), into a Flatpak installation
+of Act I's own ("act1-webapps", /var/lib/act1/flatpak, config/flatpak/act1-webapps.conf).
+The user's own apps live in the system-wide installation, so a Chrome the user installs
+from Settings → Apps is a different copy and is never touched here, and Act I's app list
+never shows this one.
+
+Each web app has its own Chrome profile (sign-in, cookies, cache) in
+~/.local/share/act1/webapps/<id>, outside Flatpak's per-app folder (~/.var/app/
+com.google.Chrome is shared with the user's own Chrome and erased when that is removed).
+Turning a web app off erases its profile: nothing of it stays on the box.
+"""
+import json, os, re, shutil, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+PROFILES = os.path.join(HOME, ".local/share/act1/webapps")
+LOGOS = os.path.join(HOME, "act1/config/quickshell/act1/logos")
+INSTALLATION = "act1-webapps"
+CHROME = "com.google.Chrome"
+FLATHUB = os.path.join(HOME, "act1/install/flathub.flatpakrepo")
+
+# Least privilege: the Flathub package asks for more than a web app needs. Taken away at
+# every launch (the user's own Chrome, a separate copy, keeps the package's defaults):
+SANDBOX = [
+    # the user's folders and desktop settings: a web app sees only its own profile and
+    # ~/Downloads, given by path (xdg-download needs ~/.config/user-dirs.dirs, which Act I
+    # does not have). Downloads go there if the folder exists — otherwise they stay inside
+    # the sandbox and are gone when Chrome closes — and stay when a web app is turned off.
+    "--filesystem=~/Downloads",
+    "--nofilesystem=xdg-download", "--nofilesystem=xdg-documents", "--nofilesystem=xdg-music",
+    "--nofilesystem=xdg-pictures", "--nofilesystem=xdg-videos",
+    "--nofilesystem=~/.config/kioslaverc", "--nofilesystem=~/.config/dconf",
+    "--nofilesystem=xdg-run/dconf", "--nofilesystem=/run/.heim_org.h5l.kcm-socket",
+    # devices: the GPU only (no USB, cameras, input devices); no printers, no smart cards
+    "--nodevice=all", "--device=dri", "--nosocket=cups", "--nosocket=pcsc",
+    # no file manager, keyring, tray, desktop settings, network discovery, Bluetooth
+    "--no-talk-name=org.freedesktop.FileManager1", "--no-talk-name=org.freedesktop.secrets",
+    "--no-talk-name=org.kde.StatusNotifierWatcher", "--no-talk-name=ca.desrt.dconf",
+    "--system-no-talk-name=org.freedesktop.Avahi", "--system-no-talk-name=org.bluez",
+]
+
+# id: settings key WEBAPP_<ID>; title: Home tile; name/subtitle: Settings row
+CATALOGUE = [
+    {"id": "nowtv-it", "name": "NOW TV (IT)", "subtitle": "nowtv.it", "title": "NOW",
+     "url": "https://www.nowtv.it/watch/home", "logo": "logos/nowtv.svg", "logoW": 0.6,
+     "c1": "#ffffff", "c2": "#e6e6e6"},
+    {"id": "netflix", "name": "Netflix", "subtitle": "netflix.com", "title": "Netflix",
+     "url": "https://www.netflix.com/browse", "logo": "logos/netflix.svg", "logoW": 0.62,
+     "c1": "#000000", "c2": "#141414"},
+    {"id": "primevideo", "name": "Prime Video", "subtitle": "primevideo.com", "title": "Prime Video",
+     "url": "https://www.primevideo.com", "logo": "logos/primevideo.svg", "logoH": 0.7,
+     "c1": "#1a8cff", "c2": "#0560cc"},
+    {"id": "disneyplus", "name": "Disney+", "subtitle": "disneyplus.com", "title": "Disney+",
+     "url": "https://www.disneyplus.com", "logo": "logos/disneyplus.svg", "logoW": 0.62,
+     "c1": "#0b1f5c", "c2": "#040b2b"},
+]
+
+
+# ------------------------------------------------------------------ settings
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except FileNotFoundError:
+        pass
+    return s
+
+
+def write_setting(key, value):
+    s = read_settings()
+    if value is None:
+        s.pop(key, None)
+    else:
+        s[key] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def key(app_id):
+    return "WEBAPP_" + re.sub(r"[^A-Z0-9]", "_", app_id.upper())
+
+
+def find(app_id):
+    app = next((a for a in CATALOGUE if a["id"] == app_id), None)
+    if not app:
+        sys.exit(f"unknown web app: {app_id}")
+    return app
+
+
+def enabled(s=None):
+    s = s or read_settings()
+    return [a for a in CATALOGUE if s.get(key(a["id"])) == "on"]
+
+
+# ------------------------------------------------------------------ Chrome
+def chrome_installed():
+    r = subprocess.run(["flatpak", "info", f"--installation={INSTALLATION}", CHROME],
+                       capture_output=True)
+    return r.returncode == 0
+
+
+def flatpak_root(*args):
+    """flatpak on Act I's own installation, as root (sudo without password on Act I)."""
+    r = subprocess.run(["sudo", "-n", "flatpak", f"--installation={INSTALLATION}", *args],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
+                 else f"flatpak {args[0]} failed")
+    return r.stdout
+
+
+def install_chrome():
+    print("Installing Google Chrome…", flush=True)
+    flatpak_root("remote-add", "--if-not-exists", "flathub", FLATHUB)
+    flatpak_root("install", "-y", "--noninteractive", "flathub", CHROME)
+
+
+def uninstall_chrome():
+    flatpak_root("uninstall", "-y", "--noninteractive", CHROME)
+    flatpak_root("uninstall", "-y", "--noninteractive", "--unused")
+    # Flatpak's per-app folder is shared with the user's own Chrome (system installation):
+    # erase it only if that is not installed
+    if subprocess.run(["flatpak", "info", "--system", CHROME], capture_output=True).returncode != 0:
+        shutil.rmtree(os.path.join(HOME, ".var/app", CHROME), ignore_errors=True)
+
+
+# ------------------------------------------------------------------ commands
+def listing():
+    s = read_settings()
+    return {"chrome": chrome_installed(),
+            "apps": [{"id": a["id"], "name": a["name"], "subtitle": a["subtitle"],
+                      "on": s.get(key(a["id"])) == "on"} for a in CATALOGUE]}
+
+
+def home():
+    return [{"id": a["id"], "title": a["title"], "logo": a["logo"],
+             "logoPath": os.path.join(LOGOS, os.path.basename(a["logo"])), "logoW": a.get("logoW"),
+             "logoH": a.get("logoH"), "c1": a["c1"], "c2": a["c2"]} for a in enabled()]
+
+
+def enable(app_id):
+    app = find(app_id)
+    if not chrome_installed():
+        install_chrome()
+    write_setting(key(app_id), "on")
+    print(f"{app['name']}: On")
+
+
+def disable(app_id):
+    app = find(app_id)
+    write_setting(key(app_id), None)
+    shutil.rmtree(os.path.join(PROFILES, app_id), ignore_errors=True)
+    if not enabled() and chrome_installed():
+        print("Removing Google Chrome…", flush=True)
+        uninstall_chrome()
+        shutil.rmtree(PROFILES, ignore_errors=True)
+    print(f"{app['name']}: Off")
+
+
+def launch(app_id):
+    app = find(app_id)
+    if key(app_id) not in read_settings():
+        sys.exit(f"{app['name']} is off")
+    if not chrome_installed():          # e.g. removed by hand: put it back
+        install_chrome()
+    profile = os.path.join(PROFILES, app_id)
+    os.makedirs(profile, exist_ok=True)
+    cmd = ["flatpak", "run", f"--installation={INSTALLATION}", *SANDBOX, f"--filesystem={profile}", CHROME,
+           f"--user-data-dir={profile}", f"--disk-cache-dir={profile}/cache",
+           "--kiosk", "--no-first-run", "--no-default-browser-check", "--disable-sync",
+           "--password-store=basic", "--ozone-platform-hint=auto",
+           "--disable-features=Translate,TranslateUI", app["url"]]
+    run_fullscreen(cmd)
+
+
+def windows():
+    try:
+        return json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True,
+                                         text=True, timeout=5).stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def run_fullscreen(cmd, max_fullscreen=3):
+    """Chrome hides its tabs and address bar (kiosk) only once its window is really
+    fullscreen, and Hyprland does not grant its own request: make the first new window
+    fullscreen, like act1-apps does for Flathub apps; return when Chrome has closed."""
+    before = {w["address"] for w in windows()}
+    proc = subprocess.Popen(cmd)
+    main, started, seen, done = None, time.time(), False, 0
+    while True:
+        ws = [w for w in windows() if w["address"] not in before]
+        if ws:
+            seen = True
+            if main not in {w["address"] for w in ws}:
+                main = ws[0]["address"]
+            w = next(w for w in ws if w["address"] == main)
+            if not w.get("fullscreen") and done < max_fullscreen:
+                done += 1
+                subprocess.run(["hyprctl", "dispatch",
+                                f"hl.dsp.window.fullscreen({{ window = 'address:{main}' }})"],
+                               capture_output=True, timeout=5)
+        elif proc.poll() is not None and (seen or time.time() - started > 60):
+            break
+        time.sleep(0.5 if time.time() - started < 30 else 1.0)
+    if proc.poll() is None:
+        proc.wait()
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "list" and len(argv) == 2:
+        print(json.dumps(listing()))
+    elif cmd == "home" and len(argv) == 2:
+        print(json.dumps(home()))
+    elif cmd == "enable" and len(argv) == 3:
+        enable(argv[2])
+    elif cmd == "disable" and len(argv) == 3:
+        disable(argv[2])
+    elif cmd == "launch" and len(argv) == 3:
+        launch(argv[2])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

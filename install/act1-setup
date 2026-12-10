@@ -33,9 +33,16 @@ install -Dm644 "$H/act1/config/systemd/system/act1-hdmi-hbr.service" -t /etc/sys
 # /etc/act1/bluetooth.conf); the service re-applies "off" whenever an adapter comes on.
 install -Dm755 "$H/act1/bin/act1-bt-power" -t /usr/local/lib/act1/
 install -Dm644 "$H/act1/config/systemd/system/act1-bt-power.service" -t /etc/systemd/system/
+# Settings → Apps → Web Apps: Act I's own Flatpak installation for the web apps'
+# Google Chrome (installed only while a web app is on, bin/act1-webapps), kept apart
+# from the user's apps, and its daily update.
+install -Dm644 "$H/act1/config/flatpak/act1-webapps.conf" -t /etc/flatpak/installations.d/
+install -dm755 /var/lib/act1/flatpak
+install -Dm644 "$H/act1/config/systemd/system/act1-webapps-update."{service,timer} -t /etc/systemd/system/
 # SSH server: off by default (Settings → Device Settings → Network → SSH Server)
 systemctl enable NetworkManager.service bluetooth.service \
-    systemd-timesyncd.service fstrim.timer act1-hdmi-hbr.service act1-bt-power.service >/dev/null 2>&1
+    systemd-timesyncd.service fstrim.timer act1-hdmi-hbr.service act1-bt-power.service \
+    act1-webapps-update.timer >/dev/null 2>&1
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
 flatpak remote-add --system --if-not-exists flathub "$H/act1/install/flathub.flatpakrepo" || true
 

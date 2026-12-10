@@ -187,9 +187,19 @@ def order_keys(apps=None):
     """Home grid order (Settings → Apps → Reorder App Icons): the saved order, then
     anything new (a newly added app goes last, before Add App). Keys: the
     pre-installed keys and "app:<id>"; hidden pre-installed apps keep their place."""
-    keys = [k for k, _ in PREINSTALLED] + ["app:" + a["id"] for a in (apps if apps is not None else user_apps())]
+    keys = ([k for k, _ in PREINSTALLED] + ["app:" + a["id"] for a in (apps if apps is not None else user_apps())]
+            + ["web:" + w["id"] for w in web_apps()])
     saved = [k for k in stored_order() if k in keys]
     return saved + [k for k in keys if k not in saved]
+
+
+def web_apps():
+    """The web apps that are on (Settings → Apps → Web Apps, bin/act1-webapps)."""
+    try:
+        return json.loads(subprocess.run([os.path.join(HOME, "act1/bin/act1-webapps"), "home"],
+                                         capture_output=True, text=True, timeout=10).stdout or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
 
 
 def home():
@@ -197,16 +207,20 @@ def home():
     out({"preinstalled": {p["key"]: p["shown"] for p in preinstalled()},
          "order": order_keys(apps),
          "apps": [{"id": a["id"], "name": a["name"], "icon": a["icon"],
-                   "c1": a.get("c1", "#3a3f46"), "c2": a.get("c2", "#25292e")} for a in apps]})
+                   "c1": a.get("c1", "#3a3f46"), "c2": a.get("c2", "#25292e")} for a in apps],
+         "webapps": web_apps()})
 
 
 def order_list():
     """The home grid in order, for the reorder page."""
     apps = {"app:" + a["id"]: a for a in user_apps()}
+    web = {"web:" + w["id"]: w for w in web_apps()}
     shown = {p["key"]: p for p in preinstalled()}
     res = []
     for k in order_keys(list(apps.values())):
-        if k in apps:
+        if k in web:
+            res.append({"key": k, "name": web[k]["title"], "icon": web[k]["logoPath"], "shown": True})
+        elif k in apps:
             res.append({"key": k, "name": apps[k]["name"], "icon": apps[k]["icon"], "shown": True})
         else:
             res.append({"key": k, "name": shown[k]["name"], "logo": k, "shown": shown[k]["shown"]})

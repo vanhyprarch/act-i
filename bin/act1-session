@@ -64,18 +64,21 @@ audio_full_volume() {
 kodi_volume() {
     # Settings → Audio → Keep Kodi Volume at 100% (default on): Kodi starts at 100%
     # and its volume keys do nothing (kodi/keymaps-optional/act1-no-volume-keys.xml).
-    # Control TV Volume with Volume Keys: the keys go to the TV (act1-tv-volume),
-    # so Kodi must not change its own volume either.
+    # Control TV Volume with Volume Keys: Kodi grabs every keyboard, so act1-tv-volume
+    # cannot read them; a keymap makes Kodi hand the volume keys on through service.act1
+    # (kodi/keymaps-optional/act1-tv-volume-keys.xml), and Kodi's own volume stays put.
     local km="$KODI_DATA/userdata/keymaps/act1-no-volume-keys.xml" keep tv
     keep=$(act1-audio keep kodi)
     tv=$(act1-tv-volume enabled)
     [[ "$keep" == on ]] &&
         "$HOME/act1/tools/kodi-settings.py" --full-volume 2>&1 | while read -r l; do log "kodi: $l"; done
-    if [[ "$keep" == on || "$tv" == on ]]; then
-        mkdir -p "${km%/*}"
+    local tvkm="$KODI_DATA/userdata/keymaps/act1-tv-volume-keys.xml"
+    rm -f "$km" "$tvkm"
+    mkdir -p "${km%/*}"
+    if [[ "$tv" == on ]]; then          # volume keys go to the TV (Kodi grabs the keyboards)
+        ln -sfn "$HOME/act1/kodi/keymaps-optional/act1-tv-volume-keys.xml" "$tvkm"
+    elif [[ "$keep" == on ]]; then
         ln -sfn "$HOME/act1/kodi/keymaps-optional/act1-no-volume-keys.xml" "$km"
-    else
-        rm -f "$km"
     fi
 }
 

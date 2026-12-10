@@ -1,0 +1,16 @@
+# Act I — keep the web apps' Google Chrome current (Settings → Apps → Web Apps,
+# bin/act1-webapps). Only Act I's own Flatpak installation "act1-webapps"
+# (config/flatpak/act1-webapps.conf); the user's apps are never touched. Runs only
+# while Chrome is installed there, i.e. while at least one web app is on.
+[Unit]
+Description=Act I: update Google Chrome for the web apps
+ConditionPathExists=/var/lib/act1/flatpak/app/com.google.Chrome
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flatpak --installation=act1-webapps update -y --noninteractive
+ExecStart=/usr/bin/flatpak --installation=act1-webapps uninstall -y --noninteractive --unused
+Nice=10
+IOSchedulingClass=idle

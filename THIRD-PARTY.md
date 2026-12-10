@@ -14,13 +14,18 @@ licenses.
 | `pkg/kodi/kodi-python-threadstate.patch` | Kodi: Python thread state fixes | Kodi upstream (xbmc/xbmc#27320, #27365), backported by Flathub tv.kodi.Kodi | GPL-2.0-or-later (Kodi) |
 | `pkg/kodi/kodi-alsa-unknown-chmap.patch` | Kodi: standard channel layout when ALSA reports an all-unknown channel map | Act I | GPL-2.0-or-later (it modifies Kodi) |
 | `kodi/addons33-schema.sql` | schema of Kodi's add-on database | Kodi | GPL-2.0-or-later |
+| `kodi/skins/skin.act1`, `kodi/skins/skin.act1.jellyfin` | Act I's Kodi skins, built as overrides of Estuary (tools/kodi-act1-skin) | Kodi's Estuary skin, changed by Act I | GPL-2.0-or-later (Estuary) |
 | `config/quickshell/act1/logos/jellyfin.svg` | Jellyfin logo | jellyfin/jellyfin-ux | CC BY-SA 4.0, © Jellyfin contributors |
 | `config/quickshell/act1/logos/plex.svg` | Plex logo (recoloured) | Wikimedia Commons | public domain (below the threshold of originality) |
 | `config/quickshell/act1/logos/youtube.svg` | YouTube logo | Wikimedia Commons | public domain (below the threshold of originality) |
+| `config/quickshell/act1/logos/nowtv.svg` | NOW logo | Wikimedia Commons (`Now_logo.svg`) | public domain (trademark of Sky Group) |
+| `config/quickshell/act1/logos/netflix.svg` | Netflix logo | Wikimedia Commons (`Netflix_2015_logo.svg`) | public domain (trademark of Netflix) |
+| `config/quickshell/act1/logos/primevideo.svg` | Prime Video logo (its blue square removed: the tile is blue) | Wikimedia Commons (`Amazon_Prime_Video_logo_(2024).svg`) | public domain (trademark of Amazon) |
+| `config/quickshell/act1/logos/disneyplus.svg` | Disney+ logo (lettering recoloured white for a dark tile) | Wikimedia Commons (`Disney+_logo.svg`) | public domain (trademark of Disney) |
 | `config/quickshell/act1/logos/moonlight.svg` | Moonlight logo | the `moonlight-qt` package | GPL-3.0-or-later (Moonlight) |
 | `install/flathub.flatpakrepo` | Flathub repository description | Flathub | — (data file) |
 
-Jellyfin, Plex, YouTube and Moonlight are trademarks of their respective owners; their logos
+Jellyfin, Plex, YouTube, Moonlight, NOW, Netflix, Prime Video and Disney+ are trademarks of their respective owners; their logos
 are used only to identify the apps that Act I launches. Details of the logos:
 `config/quickshell/act1/logos/README.md`.
 

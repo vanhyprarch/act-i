@@ -27,9 +27,10 @@ FocusScope {
         { key: "gaming",   title: "Moonlight", logo: "logos/moonlight.svg", logoH: 0.64,
           c1: "#b9bec5", c2: "#8f959d", horizontal: false }
     ]
-    // From `act1-apps home`: which pre-installed apps are shown, and the apps the
-    // user added from Flathub (icon + tile colours taken from the icon).
-    property var apps: ({ preinstalled: {}, apps: [] })
+    // From `act1-apps home`: which pre-installed apps are shown, the apps the
+    // user added from Flathub (icon + tile colours taken from the icon), and the
+    // web apps that are on (Settings → Apps → Web Apps, bin/act1-webapps).
+    property var apps: ({ preinstalled: {}, apps: [], webapps: [] })
     readonly property var entries: {
         const byKey = {};
         for (const b of builtin)
@@ -37,6 +38,9 @@ FocusScope {
         for (const a of apps.apps || [])
             byKey["app:" + a.id] = { key: "app:" + a.id, title: a.name, logo: a.icon ? "file://" + a.icon : "",
                                      symbol: a.icon ? "" : "apps", logoH: 0.6, c1: a.c1, c2: a.c2, horizontal: false };
+        for (const w of apps.webapps || [])
+            byKey["web:" + w.id] = { key: "web:" + w.id, title: w.title, logo: w.logo, logoW: w.logoW,
+                                     logoH: w.logoH, c1: w.c1, c2: w.c2, horizontal: false };
         // the order chosen in Settings → Apps → Reorder App Icons; Add App always last
         const order = apps.order || builtin.map(b => b.key);
         const e = order.filter(k => byKey[k]).map(k => byKey[k]);

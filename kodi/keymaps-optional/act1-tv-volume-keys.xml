@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I — "Control TV Volume with Volume Keys" (Settings → Audio): Kodi on GBM grabs every
+     keyboard, so act1-tv-volume cannot read the volume keys while Kodi runs. Here Kodi hands
+     them on: volume up / down / mute send a notification that service.act1 forwards to
+     act1-tv-volume (its socket), which changes the TV's volume. Kodi's own volume never
+     changes; its other volume keys (+, -, =, F8-F10) do nothing. Linked into
+     userdata/keymaps by bin/act1-session before each Kodi start while the switch is on
+     (instead of act1-no-volume-keys.xml). -->
+<keymap>
+	<global>
+		<keyboard>
+			<volume_up>NotifyAll(service.act1,tv_volume_up)</volume_up>
+			<volume_down>NotifyAll(service.act1,tv_volume_down)</volume_down>
+			<volume_mute>NotifyAll(service.act1,tv_volume_mute)</volume_mute>
+			<plus>noop</plus>
+			<minus>noop</minus>
+			<equals>noop</equals>
+			<numpadplus>noop</numpadplus>
+			<numpadminus>noop</numpadminus>
+			<f10>noop</f10>
+			<f9>noop</f9>
+			<f8>noop</f8>
+		</keyboard>
+		<remote>
+			<volumeplus>NotifyAll(service.act1,tv_volume_up)</volumeplus>
+			<volumeminus>NotifyAll(service.act1,tv_volume_down)</volumeminus>
+			<mute>NotifyAll(service.act1,tv_volume_mute)</mute>
+		</remote>
+	</global>
+</keymap>

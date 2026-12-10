@@ -45,7 +45,9 @@ FocusScope {
                     { key: "update", icon: "update", title: "Update Apps",
                       subtitle: "Update apps you added from Flathub", trailing: "chevron_right" },
                     { key: "apphdr", icon: "hdr_on", title: "App Optional HDR",
-                      subtitle: "Which apps may switch the TV to HDR", trailing: "chevron_right" }];
+                      subtitle: "Which apps may switch the TV to HDR", trailing: "chevron_right" },
+                    { key: "webapps", icon: "language", title: "Web Apps (Google Chrome)",
+                      subtitle: "Streaming services in Google Chrome: NOW TV, Netflix, Prime Video, Disney+", trailing: "chevron_right" }];
         if (mode === "hide")
             return pre.map(p => ({ key: p.key, icon: "apps", title: p.name,
                                    subtitle: p.shown ? "On the home screen" : "Hidden",
@@ -78,7 +80,7 @@ FocusScope {
         const r = rows[cursor];
         if (!r || busy) return;
         if (mode === "main") {
-            if (r.key === "apphdr") { returnCursor = cursor; page.openPage("apphdr"); }
+            if (r.key === "apphdr" || r.key === "webapps") { returnCursor = cursor; page.openPage(r.key); }
             else open(r.key);
         }
         else if (mode === "hide") {
