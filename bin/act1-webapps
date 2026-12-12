@@ -57,9 +57,6 @@ SANDBOX = [
 
 # id: settings key WEBAPP_<ID>; title: Home tile; name/subtitle: Settings row
 CATALOGUE = [
-    {"id": "nowtv-it", "name": "NOW TV (IT)", "subtitle": "nowtv.it", "title": "NOW",
-     "url": "https://www.nowtv.it/watch/home", "logo": "logos/nowtv.svg", "logoW": 0.6,
-     "c1": "#ffffff", "c2": "#e6e6e6"},
     {"id": "netflix", "name": "Netflix", "subtitle": "netflix.com", "title": "Netflix",
      "url": "https://www.netflix.com/browse", "logo": "logos/netflix.svg", "logoW": 0.62,
      "c1": "#000000", "c2": "#141414"},
@@ -69,6 +66,9 @@ CATALOGUE = [
     {"id": "disneyplus", "name": "Disney+", "subtitle": "disneyplus.com", "title": "Disney+",
      "url": "https://www.disneyplus.com", "logo": "logos/disneyplus.svg", "logoW": 0.62,
      "c1": "#0b1f5c", "c2": "#040b2b"},
+    {"id": "nowtv-it", "name": "NOW TV (IT)", "subtitle": "nowtv.it", "title": "NOW",
+     "url": "https://www.nowtv.it/watch/home", "logo": "logos/nowtv.svg", "logoW": 0.6,
+     "c1": "#ffffff", "c2": "#e6e6e6"},
 ]
 
 
@@ -191,6 +191,7 @@ def launch(app_id):
     os.makedirs(profile, exist_ok=True)
     cmd = ["flatpak", "run", f"--installation={INSTALLATION}", *SANDBOX, f"--filesystem={profile}", CHROME,
            f"--user-data-dir={profile}", f"--disk-cache-dir={profile}/cache",
+           "--class=act1-webapp",      # window class: HDMI content type Cinema (hyprland.lua)
            "--kiosk", "--no-first-run", "--no-default-browser-check", "--disable-sync",
            "--password-store=basic", "--ozone-platform-hint=auto",
            "--disable-features=Translate,TranslateUI", app["url"]]

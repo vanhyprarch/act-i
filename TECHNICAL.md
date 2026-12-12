@@ -82,6 +82,7 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `bin/act1-kernel` | Settings → Experimental Kernel: boot entry for CachyOS `linux-cachyos-rc` (copy of the standard entry) and which kernel starts next (loader.conf `default`) |
 | `bin/act1-youtube` | YouTube tile: VacuumTube (Flathub `rocks.shy.VacuumTube`, YouTube's TV interface) fullscreen in the menu's Hyprland; sets a few of its settings at every start |
 | `bin/act1-setting` | get / set one menu setting in `~/.config/act1/settings.conf` |
+| `bin/act1-content-type` | HDMI content type sent to the TV: Cinema for Jellyfin / Plex (set before each Kodi start) and for web apps (window rule in `hyprland.lua`), Game for Moonlight (its own), Graphics for everything else |
 | `bin/act1-webapps` | web apps (Settings → Apps → Web Apps): streaming services in Google Chrome, kiosk; Chrome installed into Act I's own Flatpak installation (`config/flatpak/act1-webapps.conf`, `/var/lib/act1/flatpak`) only while a web app is on, a profile per web app in `~/.local/share/act1/webapps/<id>` (erased when turned off), daily update by `act1-webapps-update.timer` |
 | `bin/act1-apps` | apps: home grid (pre-installed shown/hidden + apps added from Flathub, tile colours from the icon), Flathub suggestions/search, install / remove / update (system-wide), launch fullscreen |
 | `bin/act1-close-app` | close the app on screen (Esc held 2 s, Hyprland timer) — close, then kill after 3 s |

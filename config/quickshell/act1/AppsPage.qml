@@ -47,7 +47,7 @@ FocusScope {
                     { key: "apphdr", icon: "hdr_on", title: "App Optional HDR",
                       subtitle: "Which apps may switch the TV to HDR", trailing: "chevron_right" },
                     { key: "webapps", icon: "language", title: "Web Apps (Google Chrome)",
-                      subtitle: "Streaming services in Google Chrome: NOW TV, Netflix, Prime Video, Disney+", trailing: "chevron_right" }];
+                      subtitle: "Streaming services in Google Chrome: Netflix, Prime Video, Disney+, NOW TV", trailing: "chevron_right" }];
         if (mode === "hide")
             return pre.map(p => ({ key: p.key, icon: "apps", title: p.name,
                                    subtitle: p.shown ? "On the home screen" : "Hidden",

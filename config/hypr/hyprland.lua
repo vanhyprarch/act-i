@@ -115,6 +115,17 @@ hl.config({
     },
 })
 
+---- CONTENT TYPE: what the TV is told over HDMI (bin/act1-content-type has the full list) ----
+-- Web apps are films and series: "video" is sent as Cinema while they are fullscreen.
+-- Everything else here (menu, YouTube, Flathub apps) stays Graphics, Hyprland's default.
+-- "act1-webapp" is the window class bin/act1-webapps gives them: a Chrome the user
+-- installs is not matched.
+hl.window_rule({
+    name    = "act1-webapps-cinema",
+    match   = { class = "act1-webapp" },
+    content = "video",
+})
+
 ---- APPS: hold Esc for 2 s = close the app on screen, back to the Act I menu ----
 -- For apps without their own way out. Esc still reaches the app (non_consuming);
 -- releasing it earlier cancels. Only acts when an app window has the focus.

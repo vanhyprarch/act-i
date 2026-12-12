@@ -189,6 +189,8 @@ run_kodi() {
     local pad=$! attempt
     for attempt in 1 2 3; do
         wait_display_ready
+        # Films and series: tell the TV so (Kodi 21 does not). No reason not to start.
+        act1-content-type cinema 2>&1 | while read -r l; do log "kodi: content type: $l"; done
         start_kodi && break
         log "kodi: legacy DRM fallback (attempt $attempt), restarting"
         pkill -x kodi.bin

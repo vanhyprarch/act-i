@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Act I — the HDMI content type: tells the TV what kind of picture it is getting, so it
+can pick a suitable picture mode by itself (which one is up to the TV and its settings).
+
+    act1-content-type          print the current one
+    act1-content-type TYPE     set it: none | graphics | photo | cinema | game
+
+Who sets what:
+  Act I menu, YouTube, Flathub apps   graphics   Hyprland's default
+  web apps                            cinema     window rule, config/hypr/hyprland.lua
+  Jellyfin, Plex (Kodi)               cinema     this command, from bin/act1-session before
+                                                 each Kodi start: Kodi 21 leaves it alone
+  Moonlight                           game       Moonlight itself
+Setting works only while nothing else drives the display (the kernel gives the display
+to one program at a time): not from inside Hyprland, Kodi or Moonlight.
+"""
+import ctypes, glob, os, sys, time
+
+TYPES = ["none", "graphics", "photo", "cinema", "game"]     # kernel values 0-4
+CONNECTOR = 0xC0C0C0C0                                      # DRM_MODE_OBJECT_CONNECTOR
+
+
+class Props(ctypes.Structure):
+    _fields_ = [("count", ctypes.c_uint32), ("ids", ctypes.POINTER(ctypes.c_uint32)),
+                ("values", ctypes.POINTER(ctypes.c_uint64))]
+
+
+class Prop(ctypes.Structure):                               # only its first fields
+    _fields_ = [("id", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("name", ctypes.c_char * 32)]
+
+
+drm = ctypes.CDLL("libdrm.so.2", use_errno=True)
+drm.drmModeObjectGetProperties.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
+drm.drmModeObjectGetProperties.restype = ctypes.POINTER(Props)
+drm.drmModeGetProperty.argtypes = [ctypes.c_int, ctypes.c_uint32]
+drm.drmModeGetProperty.restype = ctypes.POINTER(Prop)
+drm.drmModeObjectSetProperty.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32,
+                                         ctypes.c_uint32, ctypes.c_uint64]
+
+
+def connected():
+    """(device, connector id) of the TV: the first connected HDMI output."""
+    for status in sorted(glob.glob("/sys/class/drm/card*-HDMI-A-*/status")):
+        if open(status).read().strip() == "connected":
+            d = os.path.dirname(status)
+            return ("/dev/dri/" + os.path.basename(d).split("-")[0],
+                    int(open(os.path.join(d, "connector_id")).read()))
+    sys.exit("no HDMI output connected")
+
+
+def find(fd, conn):
+    props = drm.drmModeObjectGetProperties(fd, conn, CONNECTOR)
+    if props:
+        for i in range(props.contents.count):
+            p = drm.drmModeGetProperty(fd, props.contents.ids[i])
+            if p and p.contents.name == b"content type":
+                return p.contents.id, props.contents.values[i]
+    sys.exit("this output has no content type")
+
+
+def main(argv):
+    if len(argv) > 2 or (len(argv) == 2 and argv[1] not in TYPES):
+        sys.exit(__doc__)
+    dev, conn = connected()
+    for attempt in range(10):          # the previous program may still be letting go
+        fd = os.open(dev, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            prop, value = find(fd, conn)
+            if len(argv) == 1:
+                print(TYPES[value] if value < len(TYPES) else value)
+                return
+            if drm.drmModeObjectSetProperty(fd, conn, CONNECTOR, prop, TYPES.index(argv[1])) == 0:
+                return
+            err = ctypes.get_errno()
+        finally:
+            os.close(fd)
+        time.sleep(0.1)
+    sys.exit(f"could not set it: {os.strerror(err)}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
