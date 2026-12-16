@@ -10,4 +10,5 @@ The home page of https://vanhyprarch.it/acti/ — a static page, no build step.
 
 To publish a change, copy the contents of this folder into `acti/` on the server (the
 `iso/` folder there stays as it is). With each new release, update the version, the ISO file
-name, its size and its SHA-256 in `index.html`.
+name, its size and its SHA-256 in `index.html`, and the `?v=` of the stylesheet link (browsers
+keep an old `site.css` otherwise).
