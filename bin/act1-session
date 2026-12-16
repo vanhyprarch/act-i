@@ -93,23 +93,109 @@ run_menu() {
     log "menu: Hyprland exited ($?)"
 }
 
-# Kodi apps: one kodi-gles, one data folder (KODI_DATA) per app, so each menu
+# Kodi apps: one kodi-gles (Plex DV: CB1's Kodi), one data folder (KODI_DATA) per app, so each menu
 # entry is its own isolated Kodi (settings, add-ons, cache). ACT1_KODI_LAUNCH
 # is opened at start by service.act1, which also quits Kodi when the user backs
 # out of it to Kodi's home screen (empty = the skin's home is the app).
 # ACT1_KODI_SKIN = Act I skin from act1/kodi/skins (tools/kodi-act1-skin).
 # KODI_ADDON_SETTINGS = "ADDON_ID key=value ..." entries applied before each start.
+# KODI_BIN / KODI_ESTUARY = the Kodi to run and its Estuary (the base of Act I's skins):
+# Arch's kodi-gles, or for plexdv / jellyfindv / kodidv (Plex, Jellyfin and Kodi with the
+# Dolby Vision kernel, Experimental Features) CB1's Kodi 22 in /opt/kodi-act1-dv (package
+# kodi-act1-dv), with the app's own data folder plus "-dv".
+KODI_DV_PREFIX=/opt/kodi-act1-dv
 kodi_app() {
+    KODI_BIN=kodi
+    KODI_ESTUARY=/usr/share/kodi/addons/skin.estuary
     case "$1" in
-        plex) KODI_APP=plex;     KODI_DATA="$HOME/.kodi-plex";     ACT1_KODI_LAUNCH="script.plexmod"; ACT1_KODI_SKIN="skin.act1"
+        plex|plexdv)
+              KODI_APP=$1;       KODI_DATA="$HOME/.kodi-plex";     ACT1_KODI_LAUNCH="script.plexmod"; ACT1_KODI_SKIN="skin.act1"
               # PlexMod: no self-updates (its own updater bypasses Kodi), no flash of
               # Kodi's add-on browser on exit ("Ensure Kodi Addon position")
               KODI_ADDON_SETTINGS=("script.plexmod auto_update_check=false update_check_startup=false ensure_lastused=false") ;;
+        kodi|kodidv)             # Kodi as it is (Estuary, the user's own sources and add-ons);
+                                 # service.act1 runs for the volume keys and the remote.
+                                 # kodidv: on CB1's Kodi, set up on its own (no copy, below)
+              KODI_APP=$1;       KODI_DATA="$HOME/.kodi-kodi";     ACT1_KODI_LAUNCH="";               ACT1_KODI_SKIN=""
+              KODI_ADDON_SETTINGS=() ;;
         *)    KODI_APP=jellyfin; KODI_DATA="$HOME/.kodi-jellyfin"; ACT1_KODI_LAUNCH="";               ACT1_KODI_SKIN="skin.act1.jellyfin"  # jellyfin (JellyCon)
+              [[ $1 == jellyfindv ]] && KODI_APP=jellyfindv
               KODI_ADDON_SETTINGS=() ;;
     esac
+    if [[ $KODI_APP == *dv ]]; then          # Plex DV, Jellyfin DV: CB1's Kodi
+        KODI_DATA="$KODI_DATA-dv"
+        KODI_BIN="$KODI_DV_PREFIX/bin/kodi"
+        KODI_ESTUARY="$KODI_DV_PREFIX/share/kodi/addons/skin.estuary"
+    fi
     KODI_LOG="$KODI_DATA/temp/kodi.log"
-    export KODI_DATA KODI_APP ACT1_KODI_LAUNCH ACT1_KODI_SKIN
+    export KODI_DATA KODI_APP ACT1_KODI_LAUNCH ACT1_KODI_SKIN KODI_BIN KODI_ESTUARY
+}
+
+# First start of Plex DV / Jellyfin DV: the folder begins as a copy of Plex's / Jellyfin's
+# (sign-in, settings, add-ons, Act I's remembered choices), which CB1's Kodi 22 then
+# upgrades for itself; the original keeps its own. Left out: temp/ (logs, caches), Act I's
+# skins (linked to Kodi 21's Estuary; rebuilt on CB1's by tools/kodi-act1-skin) and the
+# artwork cache (userdata/Thumbnails + Textures*.db: 1.3 GB for Jellyfin, refilled while
+# browsing).
+seed_kodi_data() {
+    [[ $KODI_APP == *dv && ! -e $KODI_DATA ]] || return 0
+    # Kodi as it is: two different Kodi versions, each set up on its own (the user's choice);
+    # the other version's setup stays as it is
+    [[ $KODI_APP == kodidv ]] && return 0
+    local src="${KODI_DATA%-dv}" seed="$KODI_DATA.seeding"
+    rm -rf "$seed"
+    [[ -d "$src" ]] || return 0
+    mkdir -p "$seed"
+    if tar -C "$src" -cf - --exclude=./temp --exclude=./addons/skin.act1 \
+            --exclude=./addons/skin.act1.jellyfin --exclude=./userdata/Thumbnails \
+            --exclude='./userdata/Database/Textures*.db' . | tar -C "$seed" -xf -; then
+        mv "$seed" "$KODI_DATA"
+        log "kodi: $KODI_APP data folder created from $src ($KODI_DATA)"
+    else
+        rm -rf "$seed"
+        log "kodi: could not copy $src for $KODI_APP"
+    fi
+}
+# Jellyfin / Plex and their DV variants (CB1's Kodi 22) keep separate add-on data: Kodi 22
+# writes add-on settings.xml as version 4, which Kodi 21 cannot read (tried on 2026-12-15:
+# a shared PlexMod folder left Plex signed out). Instead, before each start, the sign-in is
+# copied from the other variant when the app starting has none (tools/kodi-signin-copy):
+# signing in in either mode is enough, and turning the DV kernel off leaves Jellyfin and
+# Plex signed in. Changing account in one mode while both are signed in does not carry over.
+# Act I's own remembered choices (service.act1, a JSON file of ours) are shared: in the
+# "-dv" folder they are a link to the normal app's folder.
+copy_signin() {
+    local app other
+    case "$KODI_APP" in
+        jellyfin|jellyfindv) app=jellyfin ;;
+        plex|plexdv)         app=plex ;;
+        *) return 0 ;;
+    esac
+    if [[ $KODI_APP == *dv ]]; then other="${KODI_DATA%-dv}"; else other="$KODI_DATA-dv"; fi
+    [[ -d "$other" ]] || return 0
+    "$HOME/act1/tools/kodi-signin-copy" "$app" "$other" "$KODI_DATA" 2>&1 |
+        grep -v 'already signed in\|no sign-in to copy' | while read -r l; do log "kodi: $l"; done
+}
+share_addon_data() {
+    [[ $KODI_APP == *dv ]] || return 0
+    local base="${KODI_DATA%-dv}/userdata/addon_data" own="$KODI_DATA/userdata/addon_data" id
+    # an add-on folder shared by an earlier version of this (2026-12-15) becomes a copy again
+    for id in plugin.video.jellycon script.plexmod; do
+        if [[ -L "$own/$id" ]]; then
+            rm "$own/$id"; cp -a "$base/$id" "$own/$id"
+            log "kodi: $id: no longer shared with ${KODI_APP%dv}"
+        fi
+    done
+    [[ $KODI_APP == jellyfindv ]] || return 0     # nothing else to share (no empty folders)
+    id=service.act1
+    [[ -L "$own/$id" ]] && return 0
+    mkdir -p "$base" "$own"
+    if [[ -d "$own/$id" ]]; then                  # the normal app's choices win, unless it has none
+        if [[ -n "$(ls -A "$base/$id" 2>/dev/null)" ]]; then rm -rf "${own:?}/$id"
+        else rm -rf "${base:?}/$id"; mv "$own/$id" "$base/$id"; fi
+    fi
+    mkdir -p "$base/$id"
+    ln -s "$base/$id" "$own/$id"
 }
 kodi_app jellyfin
 
@@ -117,13 +203,19 @@ wait_display_ready() {
     # Kodi needs DRM master and a connected output at startup. When Hyprland
     # exits the TV loses signal and may pulse hotplug; if Kodi probes during
     # that window it finds no connector and falls back to legacy DRM (no HDR).
-    local i stable=0
+    # "enabled" (Kodi only): the output must also be active, i.e. driven by a CRTC:
+    # Kodi's atomic DRM wants a connector that is connected AND has an encoder
+    # (CDRMUtils::FindConnector), else it falls back to legacy DRM. Waited for at most
+    # 2 s; after that a connected output is enough, as before.
+    local i stable=0 st want=${1:-}
     for i in $(seq 50); do
         pgrep -x Hyprland >/dev/null || break
         sleep 0.1
     done
     for i in $(seq 50); do
-        if grep -qx connected /sys/class/drm/card*-HDMI-A-*/status 2>/dev/null; then
+        st=$(output_state)
+        if [[ $st == "connected enabled" ]] ||
+           [[ $st == connected* && ( $want != enabled || $i -gt 20 ) ]]; then
             stable=$((stable + 1))
             (( stable >= 5 )) && return 0
         else
@@ -131,16 +223,28 @@ wait_display_ready() {
         fi
         sleep 0.1
     done
-    log "warning: display not ready after 10s"
+    log "warning: display not ready after 10s ($(output_state))"
+}
+
+# The TV's HDMI output: "connected enabled" (active), "connected disabled" or
+# "disconnected" (sysfs status / enabled of the first connected HDMI connector).
+output_state() {
+    local d
+    for d in /sys/class/drm/card*-HDMI-A-*; do
+        [[ $(cat "$d/status" 2>/dev/null) == connected ]] || continue
+        echo "connected $(cat "$d/enabled" 2>/dev/null)"
+        return
+    done
+    echo disconnected
 }
 
 # Starts Kodi and waits until it has picked its DRM backend.
 # Returns 0 on atomic DRM, 1 if it fell back to legacy DRM.
 start_kodi() {
     rm -f "$KODI_LOG"
-    kodi --standalone --windowing=gbm --audio-backend=alsa \
-        >>"$LOG_DIR/kodi.log" 2>&1 &
     local i
+    "$KODI_BIN" --standalone --windowing=gbm --audio-backend=alsa \
+        >>"$LOG_DIR/kodi.log" 2>&1 &
     for i in $(seq 100); do
         if grep -q 'failed to initialize Atomic DRM' "$KODI_LOG" 2>/dev/null; then
             return 1
@@ -154,15 +258,26 @@ start_kodi() {
 
 run_kodi() {
     kodi_app "$(cat "$RUN_DIR/kodi-app" 2>/dev/null)"
-    apply_output_format media
-    log "kodi: starting (GBM), data $KODI_DATA${ACT1_KODI_LAUNCH:+, opens $ACT1_KODI_LAUNCH}${ACT1_KODI_SKIN:+, skin $ACT1_KODI_SKIN}"
+    # Plex DV, Jellyfin DV: the TV's own EDID (act1-video session dv), so CB1's Kodi can send TV-led
+    # Dolby Vision in RGB 8-bit also at 4K50/60; every other app keeps the media profile.
+    if [[ $KODI_APP == *dv ]]; then apply_output_format dv; else apply_output_format media; fi
+    log "kodi: starting (GBM), $KODI_BIN, data $KODI_DATA${ACT1_KODI_LAUNCH:+, opens $ACT1_KODI_LAUNCH}${ACT1_KODI_SKIN:+, skin $ACT1_KODI_SKIN}"
     # Kodi stopped: baseline on a fresh profile, audio to the TV's HDMI port.
+    seed_kodi_data
+    share_addon_data
+    copy_signin
     "$HOME/act1/tools/kodi-settings.py" --first-run 2>&1 | while read -r l; do log "kodi: $l"; done
-    "$HOME/act1/tools/kodi-settings.py" --enforced 2>&1 | grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
+    # Add-ons of Jellyfin and Plex never update by themselves (Act I's tested versions); Kodi as
+    # it is keeps Kodi's own update settings (the user's choice): no ENFORCED there.
+    [[ $KODI_APP == kodi || $KODI_APP == kodidv ]] ||
+        "$HOME/act1/tools/kodi-settings.py" --enforced 2>&1 | grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
     # Settings → Multimedia Servers (mode switching, delay) plus the audio output
     # chosen in Settings → Audio (device, channels, passthrough formats it accepts;
     # act1-audio). The menu wins: applied at every start, over changes made in Kodi.
-    mapfile -t kodi_media < <(act1-media kodi "$KODI_APP"; act1-audio kodi)
+    # Plex DV, Jellyfin DV, Kodi DV: also Settings → Experimental Features → Dolby Vision
+    # Settings (bin/act1-dv: CB1's playback circuits and the TV's figures).
+    mapfile -t kodi_media < <(act1-media kodi "$KODI_APP"; act1-audio kodi
+                              [[ $KODI_APP == *dv ]] && act1-dv kodi)
     ((${#kodi_media[@]})) && "$HOME/act1/tools/kodi-settings.py" --set "${kodi_media[@]}" 2>&1 |
         grep -v '^changed 0 ' | while read -r l; do log "kodi: $l"; done
     if [[ -n "$ACT1_KODI_SKIN" ]]; then
@@ -188,9 +303,13 @@ run_kodi() {
     "$HOME/act1/bin/act1-pad" --kodi &   # controllers type Enter/Esc/arrows into Kodi
     local pad=$! attempt
     for attempt in 1 2 3; do
-        wait_display_ready
         # Films and series: tell the TV so (Kodi 21 does not). No reason not to start.
+        # It needs the display free (Hyprland gone), and it changes the HDMI output, so the
+        # wait for a stable, active output comes after it: since this step came in
+        # (2026-12-12) Kodi sometimes fell back to legacy DRM when started right after it.
+        for _ in $(seq 50); do pgrep -x Hyprland >/dev/null || break; sleep 0.1; done
         act1-content-type cinema 2>&1 | while read -r l; do log "kodi: content type: $l"; done
+        wait_display_ready enabled
         start_kodi && break
         log "kodi: legacy DRM fallback (attempt $attempt), restarting"
         pkill -x kodi.bin
@@ -208,12 +327,25 @@ run_kodi() {
 # Waits for Kodi to exit. Once Kodi has started shutting down it gets
 # KODI_STOP_GRACE seconds; a hung add-on thread (seen once with JellyCon's
 # service) must not leave the user stuck on a frozen screen.
+# CB1's Kodi (Plex DV, Jellyfin DV; kodi-act1-dv) carries LibreELEC's "handle SIGTERM"
+# patch: there Quit only logs "Saving exitCode N" and waits for the system to send
+# SIGTERM, which then stops Kodi cleanly. So as soon as that line appears without
+# "Stopping the application", Kodi gets SIGTERM here, whoever asked to quit
+# (service.act1, the Jellyfin home, Kodi's own power menu). The one case where Kodi
+# stops by itself after that line (its own restart) starts stopping at once, and a
+# SIGTERM then is harmless. Kodi 21 never logs that line: nothing changes for it.
+# The log is read 4 times a second, so leaving takes as long as with Kodi 21.
 KODI_STOP_GRACE=12
 supervise_kodi() {
-    local stopping_since=""
+    local stopping_since="" termed=""
     while pgrep -x kodi.bin >/dev/null; do
         if [[ -z "$stopping_since" ]] && grep -q 'Stopping the application' "$KODI_LOG" 2>/dev/null; then
             stopping_since=$SECONDS
+        fi
+        if [[ -z "$stopping_since" && -z "$termed" ]] && grep -q 'Saving exitCode' "$KODI_LOG" 2>/dev/null; then
+            log "kodi: quit requested (exit code saved), sending SIGTERM"
+            pkill -TERM -x kodi.bin
+            termed=1
         fi
         if [[ -n "$stopping_since" ]] && (( SECONDS - stopping_since > KODI_STOP_GRACE )); then
             log "kodi: still running ${KODI_STOP_GRACE}s after shutdown started, terminating"
@@ -223,7 +355,7 @@ supervise_kodi() {
             pkill -KILL -x kodi.bin
             break
         fi
-        sleep 1
+        sleep 0.25
     done
 }
 

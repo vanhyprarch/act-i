@@ -1,37 +1,51 @@
-// Act I — Settings → Device Settings → Experimental Kernel: choose which Linux
-// kernel starts next time (bin/act1-kernel), and restart.
+// Act I — Settings → Device Settings → Experimental Features: choose which Linux
+// kernel starts next time (bin/act1-kernel), and restart. Two experimental kernels
+// that exclude each other: the VRR kernel (CachyOS) and the VRR and Dolby Vision
+// kernel (LibreELEC x CB1); with both off the standard kernel starts. While the Dolby
+// Vision kernel is chosen, Dolby Vision Settings (DvSettingsPage.qml) opens below it.
 import QtQuick
 import Quickshell.Io
 
 FocusScope {
     id: page
     signal back()
+    signal openPage(string name)          // Dolby Vision Settings
 
-    property var info: ({ running: "", running_experimental: false, standard: "",
-                          experimental: "", next: "standard" })
+    property var info: ({ running: "", running_experimental: false, running_dv: false,
+                          standard: "", experimental: "", dv: "", next: "standard" })
     property bool busy: false
     property string message: ""
     property int cursor: 0
 
-    readonly property bool installed: info.experimental !== ""
-    readonly property bool useExp: info.next === "experimental"
-    readonly property bool pending: installed && useExp !== info.running_experimental
+    readonly property string runningKind: info.running_dv ? "dv" : info.running_experimental ? "experimental" : "standard"
+    readonly property bool pending: info.running !== "" && info.next !== runningKind
+    readonly property var names: ({ standard: "standard kernel", experimental: "experimental VRR kernel",
+                                    dv: "experimental VRR and Dolby Vision kernel" })
     readonly property var rows: {
-        const r = [{ key: "toggle", icon: "science", title: "Use Experimental Kernel",
-                     subtitle: installed ? info.experimental + " (CachyOS)" : "Not installed" }];
+        const r = [{ key: "experimental", icon: "science", title: "Experimental VRR Kernel",
+                     subtitle: info.experimental !== "" ? info.experimental + " (CachyOS)" : "Not installed" },
+                   { key: "dv", icon: "hdr_on", title: "Experimental VRR and Dolby Vision Support Kernel",
+                     subtitle: info.dv !== "" ? info.dv + " (LibreELEC × CB1)" : "Not installed" }];
+        if (info.next === "dv")
+            r.push({ key: "dvsettings", icon: "tune", title: "Dolby Vision Settings",
+                     subtitle: "How Jellyfin, Plex and Kodi play Dolby Vision and HDR10+ on this TV" });
         if (pending)
             r.push({ key: "restart", icon: "restart_alt", title: "Restart Now",
-                     subtitle: "Start with the " + (useExp ? "experimental" : "standard") + " kernel" });
+                     subtitle: "Start with the " + names[info.next] });
         return r;
     }
 
     function activate() {
         const row = rows[Math.min(cursor, rows.length - 1)];
-        if (row.key === "toggle" && installed && !busy) {
+        if ((row.key === "experimental" || row.key === "dv") && info[row.key] !== "" && !busy) {
             busy = true;
             message = "";
-            useProc.command = ["act1-kernel", "use", useExp ? "standard" : "experimental"];
+            // one switch on turns the other off: there is a single kernel to start
+            useProc.command = ["act1-kernel", "use", info.next === row.key ? "standard" : row.key];
             useProc.running = true;
+        } else if (row.key === "dvsettings") {
+            returnCursor = cursor;
+            page.openPage("dvsettings");
         } else if (row.key === "restart") {
             message = "Restarting…";
             restartProc.running = true;
@@ -52,7 +66,8 @@ FocusScope {
     }
     Process { id: restartProc; command: ["act1-ctl", "reboot"] }
 
-    onVisibleChanged: if (visible) { cursor = 0; message = ""; statusProc.running = true; }
+    property int returnCursor: 0          // back from Dolby Vision Settings: land on its row
+    onVisibleChanged: if (visible) { cursor = returnCursor; returnCursor = 0; message = ""; statusProc.running = true; }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Up) cursor = Math.max(0, cursor - 1);
@@ -66,15 +81,16 @@ FocusScope {
     Text {
         id: heading
         anchors { left: list.left; top: parent.top; topMargin: 200 }
-        text: "Experimental Kernel"
+        text: "Experimental Features"
         color: Theme.text
         font { family: Theme.font; pixelSize: 44; weight: Font.Light }
     }
     Text {
         anchors { right: list.right; baseline: heading.baseline }
         text: page.message !== "" ? page.message
-              : page.info.running ? "Running now: " + (page.info.running_experimental
-                    ? page.info.experimental + " (experimental)" : page.info.standard + " (standard)") : ""
+              : page.info.running ? "Running now: " + (page.runningKind === "dv" ? page.info.dv + " (VRR and Dolby Vision)"
+                    : page.runningKind === "experimental" ? page.info.experimental + " (experimental VRR)"
+                    : page.info.standard + " (standard)") : ""
         color: Theme.textMuted
         font { family: Theme.font; pixelSize: 20 }
     }
@@ -89,13 +105,15 @@ FocusScope {
             delegate: MenuRow {
                 required property var modelData
                 required property int index
+                readonly property bool isSwitch: modelData.key === "experimental" || modelData.key === "dv"
+                readonly property bool on: isSwitch && page.info.next === modelData.key
                 width: list.width
                 icon: modelData.icon
                 title: modelData.title
                 subtitle: modelData.subtitle
-                trailing: modelData.key === "toggle" ? (page.useExp ? "toggle_on" : "toggle_off") : "chevron_right"
+                trailing: isSwitch ? (on ? "toggle_on" : "toggle_off") : "chevron_right"
                 trailingIcon: true
-                trailingColor: modelData.key === "toggle" && page.useExp ? Theme.ok : Theme.textMuted
+                trailingColor: on ? Theme.ok : Theme.textMuted
                 active: page.cursor === index
                 onClicked: { page.cursor = index; page.activate(); }
             }
@@ -110,10 +128,30 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
-            text: "A release candidate of the next Linux version, built by CachyOS. It brings new features "
-                  + "before the standard kernel (for example HDMI VRR and ALLM on AMD graphics) but may be "
-                  + "less stable. The choice applies from the next start. If the system does not start, pick "
-                  + "the standard kernel in the boot menu shown for 3 seconds at power on."
+            text: "Experimental VRR Kernel: a release candidate of the next Linux version, built by CachyOS. "
+                  + "It brings new features before the standard kernel (for example HDMI VRR and ALLM on AMD "
+                  + "graphics) but may be less stable."
+            color: Theme.textMuted
+            font { family: Theme.font; pixelSize: 20 }
+        }
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: "Experimental VRR and Dolby Vision Support Kernel: built on the work of LibreELEC × CB1, it "
+                  + "starts a kernel with HDMI VRR and adds Dolby Vision support: Jellyfin, Plex and Kodi then play Dolby Vision. "
+                  + "Kodi becomes a different version of Kodi: set it up again there; the setup of the "
+                  + "other version is kept."
+            color: Theme.textMuted
+            font { family: Theme.font; pixelSize: 20 }
+        }
+        Text {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: "Only one can be on; with both off the standard kernel starts. The choice applies from the next "
+                  + "start. If the system does not start, pick the standard kernel in the boot menu shown for "
+                  + "3 seconds at power on."
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: 20 }
         }

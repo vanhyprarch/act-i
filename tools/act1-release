@@ -10,7 +10,8 @@ The packages installed on this machine (the reference box) ARE the release. Asse
                       so a release is one upload, not hundreds (GitHub flags bursts)
   kodi-addons.tar     the Kodi add-on zips shipped with Act I (install/build-kodi-addons)
   act1-packages.txt   the package list, for people
-  act1-release.json   version, sha256 of the assets, Flatpak pins
+  act1-release.json   version, sha256 of the assets, Flatpak pins, the packages every box must
+                      have (install/packages.txt: act1-update installs the ones a box lacks)
 Then VERSION is committed, the repository is published (tools/act1-publish: one summary
 commit), tagged VERSION, and the GitHub release is created with the assets (pre-release
 for -alpha/-beta/-rc).
@@ -95,7 +96,11 @@ def main():
     manifest = {"version": a.version, "created": datetime.datetime.now().isoformat(timespec="seconds"),
                 "packages": len(pkgs),
                 "assets": {os.path.basename(p): sha256(p) for p in assets},
-                "flatpak": flatpak}
+                "flatpak": flatpak,
+                # Act I's own package list: an update installs any that a box lacks (pacman -Su
+                # only upgrades what is installed), e.g. new features' packages
+                "install": [l.strip() for l in open(os.path.join(SRC, "install/packages.txt"))
+                            if l.strip() and not l.lstrip().startswith("#")]}
     with open(os.path.join(rel, "act1-release.json"), "w") as f:
         json.dump(manifest, f, indent=1)
     assets.append(os.path.join(rel, "act1-release.json"))

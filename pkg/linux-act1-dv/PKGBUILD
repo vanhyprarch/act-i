@@ -1,0 +1,333 @@
+# Act I — experimental kernel for native Dolby Vision (Settings → Experimental Features).
+# Linux 7.4-rc4, the kernel of LibreELEC x CB1 R2.1.0, with CB1's x86 display, HDMI and
+# HDMI-audio patches (see README.md for what is taken and what is left out; CB1's FRL
+# opt-in is dropped so 4K120 VRR on AMD keeps working), built with
+# Arch's own linux configuration. Installed next to Arch's kernel, never in its place.
+# Based on Arch's linux PKGBUILD (Jan Alexander Steffens (heftig) <heftig@archlinux.org>).
+
+pkgbase=linux-act1-dv
+_tag=7.4-rc4
+pkgver=${_tag//-/}
+pkgrel=2
+pkgdesc='Linux (Act I Dolby Vision experiment, LibreELEC x CB1 patches)'
+url='https://github.com/CroqueMr/libreelec-CB1'
+arch=(
+  x86_64
+)
+license=(GPL-2.0-only)
+makedepends=(
+  bc
+  binutils
+  cpio
+  gettext
+  glibc
+  libelf
+  libgcc
+  openssl
+  pahole
+  perl
+  python
+  rust
+  rust-bindgen
+  rust-src
+  tar
+  xxhash
+  xz
+  zlib
+  zstd
+)
+options=(
+  !debug
+  !strip
+)
+_srcname=linux-$_tag
+# CB1's patches, in the order LibreELEC applies them: packages/linux/patches/default,
+# then projects/Generic/patches/linux (LC_ALL=C order), of libreelec-CB1 tag R2.1.0
+# (commit a18faa24d972d471d4f38923fc494e918af0447c).
+_patches=(
+  9900-i915-10bit-hack.patch
+  0101-drm-edid-add-half-sbs-1080p-stereo-modes.patch
+  linux-9900-00-drivers__gpu__drm__i915__display__intel_atomic.c.patch
+  linux-9900-01-drivers__gpu__drm__i915__display__intel_display.c.patch
+  linux-9900-02-drivers__gpu__drm__i915__display__intel_display_params.c.patch
+  linux-9900-03-drivers__gpu__drm__i915__display__intel_display_params.h.patch
+  linux-9900-04-drivers__gpu__drm__i915__display__intel_display_types.h.patch
+  linux-9900-05-drivers__gpu__drm__i915__display__intel_dv_lab_policy.h.patch
+  linux-9900-06-drivers__gpu__drm__i915__display__intel_dvbridge_hdr_policy.h.patch
+  linux-9900-07-drivers__gpu__drm__i915__display__intel_hdmi.c.patch
+  linux-9900-08-drivers__video__hdmi.c.patch
+  linux-9900-09-include__linux__hdmi.h.patch
+  linux-9901-native-hdmi-level-shifter.patch
+  linux-9902-hdmi-compatibility.patch
+  linux-9904-hdr10-conversion.patch
+  linux-9910-common-dv-policy.patch
+  linux-9920-amd-dcn-native-dv.patch
+  linux-9921-amd-dv-diagnostic-and-vrr-guards.patch
+  linux-9925-vegam-dv-transport.patch
+  linux-9930-amd-3d.patch
+  linux-9940-hdr10plus.patch
+  linux-9941-hdr10plus-presentation-contract.patch
+  linux-9942-intel-hdr10plus-internal-recovery.patch
+  linux-9943-intel-hdmi-scdc-diagnostics.patch
+  linux-9944-intel-hdmi-deferred-link-check.patch
+  linux-9945-lldv-format-lab.patch
+  linux-9946-amd-player-led-lab.patch
+  linux-9947-amd-hdmi-rgb-range.patch
+  linux-9948-intel-hdmi-ready-recovery.patch
+  linux-9949-intel-hdmi-pin-out.patch
+  linux-9950-05-gmbus-fw-access.patch
+  linux-9950-06-gmbus-read-only-sampling.patch
+  linux-9950-07-gmbus-pullup-preservation.patch
+  linux-9950-08-gmbus-clock-gating-order.patch
+  linux-9950-09-ptl-gmbus-mask-bits.patch
+  linux-9970-rx550-native-dv.patch
+  linux-9971-amd-native-lldv-rgb10-lab.patch
+  linux-9972-rx550-lldv.patch
+  linux-9973-intel-legacy-lldv.patch
+  linux-9974-lldv-format-coverage.patch
+  linux-9975-amd-native-lldv-dcn.patch
+  linux-9976-intel-native-lldv-rgb10.patch
+  linux-9977-amd-native-lldv-remaining.patch
+  linux-9978-amd-native-lldv-y444.patch
+  linux-9980-amd-refresh-hdmi-static-hdr.patch
+  linux-9981-amd-hdmi-vsif-ownership.patch
+  linux-9984-amd-sdr-bt2020-deep-color.patch
+  linux-9985-amd-current-stream-diagnostics.patch
+  linux-9986-lldv-rounded-cta-clock.patch
+)
+# The tarball is the one CB1 builds from (same sha256 as its packages/linux/package.mk).
+source=(
+  "$_srcname.tar.gz::https://github.com/torvalds/linux/archive/refs/tags/v$_tag.tar.gz"
+  config.x86_64
+  "${_patches[@]}"
+)
+sha256sums=(
+  '9f13091e6dd2d3576ad86e0c42ffa76b9993805a3f3a00f06981b242ea48aef9'
+  'fb840cc8fc71666d5c8c65b194737d773e9b8a3667ea563ac713972c1c66205a'
+  '79e95885b65f08fc5509eecac8d737e25ef3e1afcbeff6b647e63f97223e15a7'
+  'e15386346771ced1a127e1c0979ba38388d43cd40c363ed38d310835df821516'
+  '3b9dffaf988e37bc36c3c654aaa2f729b46ce6dbd069452b0e68ad261fa288eb'
+  '23fb08a201e2a2c2fb50155fe672a3756cc97e019f6eaf019c1f1dd3dfe7c38c'
+  '687342587646cfff52b26f217cbcc80c8cad40725324e192de67a578d6fdcd0b'
+  '5806619184d5f1b308e62a5ad664fee8720c18370a35cd03b91646e6cba4be1d'
+  'fb6e6206ce6033e6331b02945ace84aad60c09d83380bb102fca328a5ad54199'
+  'f8d606ad767be8a20bc243e2b512804fffca3b8052d00a901aa265d091a36380'
+  '255ed576924b3abfbd82cd2533336e3b0fa3f423dd601cf28498b625334fe2fd'
+  '6ef2cb28eb266000d2bf6dc214e168a662e4e3309545fb25984df67e0c707190'
+  '6446b66d254ac934ce0dddd3b3fcd47c41b3af5c8f522579832294b753114a38'
+  'fc52a46f7745449a0bfd6fe499050c8147dfe32b59d8a3a6f3c08e8b87f7cd91'
+  '09525288b5514cb4595bfffb6c513fc2e1a9f20d47b1a75cbeb3c1db7cc64731'
+  'b6c36cd58b7aa6eefa4a1543c7247088e822239fc4a241a32d2bffd49a8b47d3'
+  'f3461c390f88a4052887623744eb4680e562e66dacba9449755de7519d4b1c80'
+  '591d0e319966276f5b236a959fdd35fd5a81e57d4208bf589b28ad8fcf4c82d1'
+  'a3ac9236dab867540284477d103d1b6bfea1f44ff0ed452100af1e74cec5e993'
+  'f46665ad8db5131cc6e155b295fe3de8d33c4eadb2f7df8f62dac238967eefab'
+  'f0aed7f6d24614f2720691d61a3b5a35b2b19534067344e91320aae6fbdbdb4a'
+  '5a6596801a5c1bf2fb98eb64eb094abaf350c3d74b09d1edd65d240c977b18f2'
+  'cd44a2848195a2c4e0137345d345dfd922cf142b0a103420ce5dc19ae3e26029'
+  '8ec11f29dd01709a3ed55e17c428662c8781ebd1caf8a3b849f5f1fe8a45aabb'
+  'a40163457f594654fb1e6746648b86b09c19c1f0a6e3bfacf5a13d1a27ec5959'
+  '5d6822eb4ddbada4c9751f6c0392d86eba93d55e531e60b7819e0f8a0afffc87'
+  'e73a5a3c32a8a83781dcf693bf6f096921526b910ab7373a17ddde8b62bb425b'
+  'b44fb2b3c825ee0ae4757c3e3df92d0ef2e9836b0813c5591e0bcc1b5fb38dc9'
+  '92e6ef196d059d6b2a28afe90a22284b5aea519bbb35d25b1e3695a8d9331a0a'
+  'c40229f528f7357f9abe0075f56d160017ecc7cb87ae6ceb72fd4c4bf8984eed'
+  'c10f4aa258ca6d2be95a175006389362ccfad3566cff1e892f0b162faf486780'
+  'cc3fed08eb2e54a3f3ddc5e4ee666cfdfe052419b15ecae3e85a59352b8823e8'
+  '32f93668d018a638aa15f4b4e9b52143b4eabdc4dd2b654f451f56fc04017e82'
+  '677a197033afe2d59252bdaac326482c4838805470c6a3c1fe81958cbff0d19d'
+  '6680d4d8da9c83b0049c62b98ff618edd41ede58c5142851b10162ecc63b89a6'
+  '98ec8feeafe4f3146729e1d8a68488f23757d7dd0868f6ec7c87be521fee3635'
+  '7acfbc29ba89ce0422634a0725358cfef65b9dc22be8395bb9e38ee673fb24df'
+  '1cbb750f5bf019430e7762785824169b0fafcf65f458267d2cec2412c8a0b204'
+  '046813e8ba1a5fa682104cd551e7294cba94af37a4f0138f8ab8e2efb5d5dba3'
+  'e507b7d0abdb5fd705377a352307b6741dc996d15dc6ec20d23e02f373deddf7'
+  'bea4b2a7015841041a643a307627b314cb1e57e7d55ec7331588e1ef360f6c31'
+  'ff741256ec53fec02a4da99fd90c316f6348e1069d7aaf6911d140d0ed32d60e'
+  'dc81a093850f3d6d85627ea7ba70d225a959b1b99c8780e941fd3ae42a62b454'
+  'a7d9f343dba332c74a4970ad68e7b9bfe0038a23b1b989713243c101df959dd1'
+  '4ca69ff0be3047536386b32173fe982e9451bbc07fd48b615005f88ddd26d687'
+  '8d3d3af7e6e0eb2fb134467fe59da758e26d0147a071d1841afcbf5b9b57e92a'
+  '77b730c7ca81d2f375dbd58025cab3b61bad32507d6be8bff1132412d6f94849'
+  'd3f3b10a82d6e9b8138261c77395e61c1b1e4a103d903cceb58acd7224aaf963'
+  'b13e61d6d07d3210f2e712bddcca1edd8ceb22c6c3dea751308ceb30605eb640'
+  '710e6a24dd5eaa7822b00fa3175848e9d85a91b285ea4b2ae61f969b17f4d9b1'
+  '55acbc113c73e8c9068211cc51f7906b39a7bdc326daf5af0a7d0dee9c5ea8c7'
+)
+
+export KBUILD_BUILD_HOST=act1
+export KBUILD_BUILD_USER=$pkgbase
+export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
+
+prepare() {
+  cd $_srcname
+
+  echo "Setting version..."
+  echo "-$pkgrel" > localversion.10-pkgrel
+  echo "${pkgbase#linux}" > localversion.20-pkgname
+
+  local p
+  for p in "${_patches[@]}"; do
+    echo "Applying patch $p..."
+    patch -Np1 < "../$p"
+  done
+
+  echo "Setting config..."
+  cp ../config.x86_64 .config
+  make olddefconfig
+  diff -u ../config.x86_64 .config || :
+
+  make -s kernelrelease > version
+  echo "Prepared $pkgbase version $(<version)"
+}
+
+build() {
+  cd $_srcname
+  make all
+  make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1
+}
+
+_package() {
+  pkgdesc="The $pkgdesc kernel and modules"
+  depends=(
+    coreutils
+    initramfs
+    kmod
+  )
+  optdepends=(
+    "$pkgbase-headers: headers and scripts for building modules"
+    'linux-firmware: firmware images needed for some devices'
+    'wireless-regdb: to set the correct wireless channels of your country'
+  )
+  provides=(
+    KSMBD-MODULE
+    NTSYNC-MODULE
+    WIREGUARD-MODULE
+  )
+
+  cd $_srcname
+  local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
+
+  echo "Installing boot image..."
+  install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
+
+  # Used by mkinitcpio to name the kernel
+  echo "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+
+  echo "Installing modules..."
+  ZSTD_CLEVEL=19 make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install  # Suppress depmod
+
+  # remove build link
+  rm "$modulesdir"/build
+}
+
+_package-headers() {
+  pkgdesc="Headers and scripts for building modules for the $pkgdesc kernel"
+  depends=(
+    binutils
+    glibc
+    libelf
+    libgcc
+    openssl
+    pahole
+    xxhash
+    zlib
+    zstd
+  )
+  provides=(LINUX-HEADERS)
+
+  cd $_srcname
+  local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
+  local karch=x86
+
+  echo "Installing build files..."
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  install -Dt "$builddir/kernel" -m644 kernel/Makefile
+  install -Dt "$builddir/arch/$karch" -m644 arch/$karch/Makefile
+  cp -t "$builddir" -a scripts
+  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+
+  if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
+    install -Dt "$builddir/tools/objtool" tools/objtool/objtool
+  fi
+
+  if [[ $(scripts/config -s CONFIG_DEBUG_INFO_BTF_MODULES) = y ]]; then
+    install -Dt "$builddir/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  echo "Installing headers..."
+  cp -t "$builddir" -a include
+  cp -t "$builddir/arch/$karch" -a arch/$karch/include
+  install -Dt "$builddir/arch/$karch/kernel" -m644 arch/$karch/kernel/asm-offsets.s
+
+  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
+  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
+  install -Dt "$builddir/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+  install -Dt "$builddir/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+  install -Dt "$builddir/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+  install -Dt "$builddir/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+  install -Dt "$builddir/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
+
+  echo "Installing KConfig files..."
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  if [[ $(scripts/config -s CONFIG_RUST) = y ]]; then
+    echo "Installing Rust files..."
+    install -Dt "$builddir/rust" -m644 rust/*.rmeta
+    install -Dt "$builddir/rust" rust/*.so
+  fi
+
+  echo "Installing unstripped VDSO..."
+  make INSTALL_MOD_PATH="$pkgdir/usr" vdso_install \
+    link=  # Suppress build-id symlinks
+
+  echo "Removing unneeded architectures..."
+  local arch
+  for arch in "$builddir"/arch/*/; do
+    [[ $arch = */$karch/ ]] && continue
+    echo "Removing $(basename "$arch")"
+    rm -r "$arch"
+  done
+
+  echo "Removing documentation..."
+  rm -r "$builddir/Documentation"
+
+  echo "Removing broken symlinks..."
+  find -L "$builddir" -type l -printf 'Removing %P\n' -delete
+
+  echo "Removing loose objects..."
+  find "$builddir" -type f -name '*.o' -printf 'Removing %P\n' -delete
+
+  echo "Stripping build tools..."
+  local file
+  while read -rd '' file; do
+    case "$(file -Sib "$file")" in
+      application/x-sharedlib\;*)      strip -v $STRIP_SHARED "$file" ;;
+      application/x-archive\;*)        strip -v $STRIP_STATIC "$file" ;;
+      application/x-executable\;*)     strip -v $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) strip -v $STRIP_SHARED "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+
+  echo "Stripping vmlinux..."
+  strip -v $STRIP_STATIC "$builddir/vmlinux"
+
+  echo "Adding symlink..."
+  mkdir -p "$pkgdir/usr/src"
+  ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
+}
+
+pkgname=(
+  "$pkgbase"
+  "$pkgbase-headers"
+)
+for _p in "${pkgname[@]}"; do
+  eval "package_$_p() {
+    $(declare -f "_package${_p#$pkgbase}")
+    _package${_p#$pkgbase}
+  }"
+done
+
+# vim:set ts=8 sts=2 sw=2 et:

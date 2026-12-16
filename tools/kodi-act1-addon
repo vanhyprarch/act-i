@@ -42,8 +42,10 @@ for name in os.listdir(os.path.expanduser("~/act1/kodi/keymaps")):
 
 # Bundled add-ons (zips) for this app
 extra = []
-bundle = os.path.join(os.environ.get("ACT1_KODI_BUNDLE", "/usr/local/share/act1/kodi-addons"),
-                      os.environ.get("KODI_APP", ""))
+# Plex DV / Jellyfin DV (Dolby Vision experiment, CB1's Kodi) take Plex's / Jellyfin's bundle
+bundle_app = {"plexdv": "plex", "jellyfindv": "jellyfin"}.get(os.environ.get("KODI_APP", ""),
+                                                            os.environ.get("KODI_APP", ""))
+bundle = os.path.join(os.environ.get("ACT1_KODI_BUNDLE", "/usr/local/share/act1/kodi-addons"), bundle_app)
 if os.environ.get("KODI_APP") and os.path.isdir(bundle):
     for z in sorted(glob.glob(os.path.join(bundle, "*.zip"))):
         with zipfile.ZipFile(z) as zf:

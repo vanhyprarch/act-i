@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Act I — boot test of a built linux-act1-dv package (the Dolby Vision kernel) in QEMU, no root.
+#
+#   act1-kernel-vmtest PACKAGE.pkg.tar.zst [LOGDIR]
+#
+# Extracts the kernel and its modules to a temporary folder (depmod, mkinitcpio and the
+# kernel's own scripts dislike paths with spaces such as "Act I"), builds a minimal initramfs
+# whose test hook loads the display and HDMI audio drivers (amdgpu, i915, the HDMI codecs),
+# prints the kernel messages that mention an error, and powers the VM off. A VM has no Intel
+# or AMD display hardware: this proves the kernel boots and the modules load and link, not
+# that Dolby Vision works. Exit 0 when every module loaded and the test ran to its end.
+# Needs: qemu-system-x86_64 (qemu-desktop or qemu-base), mkinitcpio, kmod, /dev/kvm.
+set -euo pipefail
+
+pkg=$(readlink -f "${1:?usage: act1-kernel-vmtest PACKAGE.pkg.tar.zst [LOGDIR]}")
+logdir=${2:-}
+mods=(amdgpu i915 snd_hda_codec_intelhdmi snd_hda_codec_hdmi)
+
+tmp=$(mktemp -d /tmp/act1-kernel-vmtest.XXXXXX)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/root"
+bsdtar -xf "$pkg" -C "$tmp/root" usr/lib/modules
+ln -s usr/lib "$tmp/root/lib"
+kver=$(ls "$tmp/root/usr/lib/modules")
+depmod -b "$tmp/root" "$kver"
+
+# mkinitcpio's own hooks plus the test hook
+cp -a /usr/lib/initcpio "$tmp/hooks"
+mkdir -p "$tmp/hooks/hooks" "$tmp/hooks/install"
+cat > "$tmp/hooks/install/act1test" <<EOF
+#!/usr/bin/bash
+build() {
+    local m
+    for m in ${mods[*]}; do add_module "\$m"; done
+    add_runscript
+}
+help() { echo "Act I VM boot test"; }
+EOF
+# (the initramfs busybox has no tr: sed only)
+cat > "$tmp/hooks/hooks/act1test" <<EOF
+#!/usr/bin/ash
+run_hook() {
+    echo "ACT1TEST: kernel \$(uname -r)"
+    for m in ${mods[*]}; do
+        if modprobe "\$m"; then echo "ACT1TEST: modprobe \$m OK"; else echo "ACT1TEST: modprobe \$m FAILED"; fi
+    done
+    echo "ACT1TEST: loaded:"
+    sed "s/ .*//; s/^/ACT1TEST:   /" /proc/modules
+    echo "ACT1TEST: kernel messages with error/fail/oops/bug/taint/unknown symbol/call trace:"
+    dmesg | grep -i -E "error|fail|oops|bug|taint|unknown symbol|call trace" | sed "s/^/ACT1TEST:   /"
+    echo "ACT1TEST: done"
+    poweroff -f
+}
+EOF
+printf '%s\n' 'MODULES=()' 'BINARIES=()' 'FILES=()' 'HOOKS=(base act1test)' 'COMPRESSION="zstd"' \
+    > "$tmp/mkinitcpio.conf"
+mkinitcpio -c "$tmp/mkinitcpio.conf" -D "$tmp/hooks" -r "$tmp/root" -k "$kver" \
+    -g "$tmp/initramfs.img" > "$tmp/mkinitcpio.log" 2>&1 ||
+    { cat "$tmp/mkinitcpio.log" >&2; echo "act1-kernel-vmtest: mkinitcpio failed" >&2; exit 1; }
+
+timeout 120 qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m 2048 -nographic -no-reboot \
+    -nodefaults -serial stdio -kernel "$tmp/root/usr/lib/modules/$kver/vmlinuz" \
+    -initrd "$tmp/initramfs.img" -append "console=ttyS0 panic=-1 loglevel=4" \
+    < /dev/null > "$tmp/boot.log" 2>&1 || true
+
+if [[ -n "$logdir" ]]; then
+    mkdir -p "$logdir"
+    cp "$tmp/boot.log" "$logdir/boot-$kver-$(date +%Y%m%d-%H%M%S).log"
+fi
+grep -E "ACT1TEST|Kernel panic|not found" "$tmp/boot.log" || true
+
+ok=$(grep -c "ACT1TEST: modprobe .* OK" "$tmp/boot.log" || true)
+if grep -q "ACT1TEST: done" "$tmp/boot.log" && [[ "$ok" -eq "${#mods[@]}" ]]; then
+    echo "act1-kernel-vmtest: $kver boots, ${ok}/${#mods[@]} modules loaded"
+else
+    echo "act1-kernel-vmtest: $kver FAILED (${ok}/${#mods[@]} modules loaded; see the log)" >&2
+    exit 1
+fi

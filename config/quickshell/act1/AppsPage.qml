@@ -22,7 +22,7 @@ FocusScope {
     property string message: ""
     property string confirm: ""          // remove: app id waiting for a second Enter
 
-    readonly property var logoFiles: ({ jellyfin: "logos/jellyfin.svg", plex: "logos/plex.svg",
+    readonly property var logoFiles: ({ jellyfin: "logos/jellyfin.svg", plex: "logos/plex.svg", kodi: "logos/kodi.svg",
                                          youtube: "logos/youtube.svg", gaming: "logos/moonlight.svg" })
     readonly property var titles: ({ main: "Apps", reorder: "Reorder App Icons", hide: "Hide Pre-installed Apps",
                                       remove: "Remove Apps", update: "Update Apps" })
@@ -39,7 +39,7 @@ FocusScope {
             return [{ key: "reorder", icon: "swap_vert", title: "Reorder App Icons",
                       subtitle: "Choose the order of the apps on the home screen (Add App stays last)", trailing: "chevron_right" },
                     { key: "hide", icon: "visibility_off", title: "Hide Pre-installed Apps",
-                      subtitle: "Choose which of Jellyfin, Plex, YouTube and Moonlight are on the home screen", trailing: "chevron_right" },
+                      subtitle: "Choose which of Jellyfin, Plex, Kodi, YouTube and Moonlight are on the home screen", trailing: "chevron_right" },
                     { key: "remove", icon: "delete", title: "Remove Apps",
                       subtitle: "Uninstall apps you added from Flathub", trailing: "chevron_right" },
                     { key: "update", icon: "update", title: "Update Apps",

@@ -17,10 +17,19 @@ tty1 autologin ─▶ ~/.bash_profile ─▶ bin/act1-session (loop)
 ```
 
 **Kodi apps.** One `kodi-gles`, one data folder per menu entry (`KODI_DATA`, see
-`kodi_app` in `bin/act1-session`): Jellyfin = `~/.kodi-jellyfin`, Plex = `~/.kodi-plex`. An app
+`kodi_app` in `bin/act1-session`): Jellyfin = `~/.kodi-jellyfin`, Plex = `~/.kodi-plex`, Kodi as it
+is (its own Estuary, sources and add-ons; Playback / Audio / Subtitles of Multimedia Servers apply) = `~/.kodi-kodi`. An app
 entry (`ACT1_KODI_LAUNCH`, e.g. `script.plexmod`) runs with `skin.act1` — Estuary with
 a black home screen (`tools/kodi-act1-skin`), no splash — and `service.act1` opens the
 app at start and quits Kodi when the user leaves it.
+Dolby Vision (Experimental Features, LibreELEC × CB1): **Plex DV** = CB1's Kodi 22 (`/opt/kodi-act1-dv`, package
+`kodi-act1-dv`) with `~/.kodi-plex-dv` (first created as a copy of `~/.kodi-plex`) and `skin.act1` built on
+CB1's Estuary; **Jellyfin DV** likewise with `~/.kodi-jellyfin-dv` (copy of `~/.kodi-jellyfin` without the
+artwork cache) and `skin.act1.jellyfin`, **Kodi DV** with `~/.kodi-kodi-dv` (no copy: set up on its own).
+While the VRR and Dolby Vision kernel runs (by `uname -r`), the Jellyfin, Plex and Kodi tiles open these
+instead, under the same names; Reset also erases the `-dv` folder. The sign-in moves between a variant and
+its normal app when one has none (`tools/kodi-signin-copy`; add-on folders are not shared: Kodi 22 writes
+add-on settings in a version Kodi 21 refuses); CB1's Kodi quits on SIGTERM (act1-session).
 
 Kodi and Moonlight each own the display (DRM master) while they run; there is no
 compositor in between (zero-copy, HDR metadata set directly, no explicit-sync issues).
@@ -79,9 +88,10 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `bin/act1-tv-volume` | Settings → Audio → Control TV Volume with Volume Keys: service (`act1-tv-volume.service`) sending the volume / mute keys of any keyboard or remote to an LG webOS TV over the network (`pkg/python-bscpylgtv`); TV address + pairing from the menu, pairing keys in `~/.config/act1/lgtv-keys.json` |
 | `bin/act1-hdmi-hbr` | keeps Intel HDMI audio in HBR mode while TrueHD / DTS-HD plays (i915 drops it on the HDR modeset after audio start) |
 | `bin/act1-time` | Settings → System Time: time zones by region, current zone / NTP state, set the zone (timedated) |
-| `bin/act1-kernel` | Settings → Experimental Kernel: boot entry for CachyOS `linux-cachyos-rc` (copy of the standard entry) and which kernel starts next (loader.conf `default`) |
+| `bin/act1-kernel` | Settings → Experimental Features: boot entries for the experimental VRR kernel (CachyOS `linux-cachyos-rc`) and the experimental VRR and Dolby Vision kernel (`linux-act1-dv`, LibreELEC × CB1), each a copy of the standard entry, and which kernel starts next (loader.conf `default`: one at a time) |
 | `bin/act1-youtube` | YouTube tile: VacuumTube (Flathub `rocks.shy.VacuumTube`, YouTube's TV interface) fullscreen in the menu's Hyprland; sets a few of its settings at every start |
 | `bin/act1-setting` | get / set one menu setting in `~/.config/act1/settings.conf` |
+| `bin/act1-dv` | Settings → Experimental Features → Dolby Vision Settings (`DvSettingsPage.qml`, DV kernel only): CB1's playback circuits (Automatic by the TV's EDID: Dolby Vision / HDR10+ / HDR10, or Manual) and the TV's figures; act1-session writes them as `dvbridge.*` into the DV apps' guisettings.xml before each start. TV capabilities: `tools/act1-edid.py caps` |
 | `bin/act1-content-type` | HDMI content type sent to the TV: Cinema for Jellyfin / Plex (set before each Kodi start) and for web apps (window rule in `hyprland.lua`), Game for Moonlight (its own), Graphics for everything else |
 | `bin/act1-webapps` | web apps (Settings → Apps → Web Apps): streaming services in Google Chrome, kiosk; Chrome installed into Act I's own Flatpak installation (`config/flatpak/act1-webapps.conf`, `/var/lib/act1/flatpak`) only while a web app is on, a profile per web app in `~/.local/share/act1/webapps/<id>` (erased when turned off), daily update by `act1-webapps-update.timer` |
 | `bin/act1-apps` | apps: home grid (pre-installed shown/hidden + apps added from Flathub, tile colours from the icon), Flathub suggestions/search, install / remove / update (system-wide), launch fullscreen |
@@ -134,7 +144,7 @@ nothing is written to the disks, changes last until power off), **Try Act I (sta
 kernel)**, **Install Act I** (press Enter on the Act I screen and answer: keyboard, disk
 (ERASED, picked by number), hostname, user, password, time zone). Everything comes from the stick, no network:
 packages at the exact versions tested on the reference T8 Plus (Act I's kodi-gles and
-python-bscpylgtv, the CachyOS kernel for Settings → Experimental Kernel, skipped on CPUs without x86-64-v3),
+python-bscpylgtv, the CachyOS kernel for Settings → Experimental Features, skipped on CPUs without x86-64-v3),
 YouTube (Flatpak VacuumTube + runtimes), JellyCon and PlexMod (enabled before Kodi's first
 start). GPU/CPU-specific packages and kernel options are chosen automatically (AMD:
 `amdgpu.dcfeaturemask=0x402` for HDMI 2.1 on Linux 7.3). After the first boot: sign in to

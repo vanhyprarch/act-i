@@ -2,7 +2,7 @@
 """Act I — build an Act I Kodi skin in $KODI_DATA/addons (default ~/.kodi-jellyfin). Kodi must be stopped.
     kodi-act1-skin SKIN_ID        e.g. skin.act1 (Plex: black home), skin.act1.jellyfin
 
-An Act I skin is Kodi's default skin (Estuary, as installed with Kodi) plus the
+An Act I skin is Kodi's default skin (Estuary, as installed with the Kodi in use) plus the
 files in act1/kodi/skins/SKIN_ID/ (e.g. xml/Home.xml, act1media/*.png), which
 replace or extend Estuary's. An xml/Includes_Act1.xml is added to Estuary's
 Includes.xml (the only generated copy). Everything is symlinked: Estuary's files follow
@@ -11,7 +11,9 @@ Also turns Kodi's startup splash off.
 """
 import os, re, sys
 
-ESTUARY = "/usr/share/kodi/addons/skin.estuary"
+# Estuary of the Kodi that will run ($KODI_ESTUARY from act1-session: Arch's kodi-gles, or
+# CB1's Kodi in /opt/kodi-act1-dv for Plex DV, the Dolby Vision experiment)
+ESTUARY = os.environ.get("KODI_ESTUARY") or "/usr/share/kodi/addons/skin.estuary"
 REPO = os.path.expanduser("~/act1/kodi/skins")
 KODI_DATA = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
 NAMES = {"skin.act1": "Act I", "skin.act1.jellyfin": "Act I Jellyfin"}

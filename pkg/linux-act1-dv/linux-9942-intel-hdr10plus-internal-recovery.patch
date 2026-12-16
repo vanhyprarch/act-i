@@ -1,0 +1,32 @@
+From: lessbones <8473322+lessbones@users.noreply.github.com>
+Subject: [PATCH] drm/i915: include the primary frame in internal modesets
+
+Internal link recovery adds CRTC state before committing. The HDR10+ frame
+contract captures the supplied primary-plane mask before helper expansion,
+so recovery with active HDR10+ metadata fails with -EINVAL even though the
+existing primary framebuffer is valid.
+
+Acquire the existing primary-plane state before commit so the normal
+contract can validate it. Preserve acquisition errors and the existing
+-EDEADLK retry path; do not bypass HDR10+ admission.
+
+--- a/drivers/gpu/drm/i915/display/intel_display.c
++++ b/drivers/gpu/drm/i915/display/intel_display.c
+@@ -5795,11 +5795,17 @@
+ 	state->internal = true;
+ 
+ 	for_each_intel_crtc_in_pipe_mask(display, crtc, pipe_mask) {
++		struct drm_plane_state *primary_state;
+ 		struct intel_crtc_state *crtc_state =
+ 			intel_atomic_get_crtc_state(&state->base, crtc);
+ 
+ 		if (IS_ERR(crtc_state))
+ 			return PTR_ERR(crtc_state);
++
++		/* The HDR10+ frame mask is captured before helper expansion. */
++		primary_state = drm_atomic_get_plane_state(&state->base, crtc->base.primary);
++		if (IS_ERR(primary_state))
++			return PTR_ERR(primary_state);
+ 
+ 		crtc_state->uapi.connectors_changed = true;
+ 	}

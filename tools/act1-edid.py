@@ -3,6 +3,8 @@
 
     act1-edid.py info EDID SOURCE        JSON: TV name, HDMI limits, and the video modes
                                          with the colour formats that fit in each
+    act1-edid.py caps EDID               JSON: the TV's HDR capabilities (Dolby Vision, HDR10+,
+                                         HDR static metadata with any luminance it declares)
     act1-edid.py build EDID OUT PROFILE SOURCE
                                          write an EDID derived from the TV's one:
         auto    per mode, the best format that fits: RGB 10-bit, else YCbCr 4:2:0
@@ -24,6 +26,10 @@ import json, re, subprocess, sys
 FORMATS = ["rgb10", "y420", "rgb8"]          # Automatic's order of preference
 EXT, VDB, VSDB = 7, 2, 3
 Y420VDB, Y420CMDB, HF_SCDB = 0x0E, 0x0F, 0x79
+VSVDB, HDR_STATIC = 0x01, 0x06                       # extended tags
+OUI_DOLBY, OUI_HDR10PLUS = (0x46, 0xD0, 0x00), (0x8B, 0x84, 0x90)   # LSB first, as in the EDID
+DV_INTERFACES = {0: "Low-Latency", 1: "Low-Latency + Low-Latency-HDMI",
+                 2: "Standard + Low-Latency", 3: "Standard + Low-Latency + Low-Latency-HDMI"}
 OUI_HDMI, OUI_HF = (0x03, 0x0C, 0x00), (0xD8, 0x5D, 0xC4)
 FRL = {1: (3, 3), 2: (3, 6), 3: (4, 6), 4: (4, 8), 5: (4, 10), 6: (4, 12)}   # lanes, Gbit/s
 
@@ -79,6 +85,49 @@ def parse(edid):
             {svds[i] for i in range(len(svds)) if i // 8 < len(capmap) and capmap[i // 8] >> (i % 8) & 1}
     e["y420cap"] |= e["y420only"]
     return e
+
+
+def pq_nits(code):
+    """12-bit PQ code value (SMPTE ST 2084) -> cd/m2."""
+    m1, m2, c1, c2, c3 = 0.1593017578125, 78.84375, 0.8359375, 18.8515625, 18.6875
+    n = max(0.0, min(1.0, code / 4095)) ** (1 / m2)
+    return 10000 * (max(n - c1, 0) / (c2 - c3 * n)) ** (1 / m1)
+
+
+def caps(edid):
+    """HDR capabilities from the CTA extension: Dolby Vision (VSVDB, OUI 00-D0-46), HDR10+
+    (VSVDB, OUI 90-84-8B), HDR static metadata (EOTFs, desired luminance if declared)."""
+    c = {"name": parse(edid)["name"], "dv": None, "hdr10plus": False,
+         "hdr": {"pq": False, "hlg": False, "max_nits": None, "max_fall_nits": None, "min_nits": None}}
+    if len(edid) < 256 or edid[128] != 0x02:
+        return c
+    cta = edid[128:256]
+    for off, tag, ln in cta_blocks(cta):
+        p = cta[off + 1: off + 1 + ln]
+        if tag != EXT or not p:
+            continue
+        if p[0] == VSVDB and tuple(p[1:4]) == OUI_DOLBY and len(p) >= 5:
+            x = p[4:]
+            dv = {"version": x[0] >> 5, "standard": True, "low_latency": False,
+                  "interface": "Standard", "target_max_nits": None, "target_min_nits": None}
+            if dv["version"] == 2 and len(x) >= 3:
+                i = x[2] & 3
+                dv.update(interface=DV_INTERFACES[i], standard=i >= 2, low_latency=True,
+                          target_max_nits=round(pq_nits(2055 + 65 * (x[2] >> 3))),
+                          target_min_nits=round(pq_nits(20 * (x[1] >> 3)), 4))
+            c["dv"] = dv
+        elif p[0] == VSVDB and tuple(p[1:4]) == OUI_HDR10PLUS:
+            c["hdr10plus"] = True
+        elif p[0] == HDR_STATIC and len(p) >= 2:
+            h = c["hdr"]
+            h["pq"], h["hlg"] = bool(p[1] & 0x04), bool(p[1] & 0x08)
+            if len(p) >= 4 and p[3]:
+                h["max_nits"] = round(50 * 2 ** (p[3] / 32))
+            if len(p) >= 5 and p[4]:
+                h["max_fall_nits"] = round(50 * 2 ** (p[4] / 32))
+            if len(p) >= 6 and h["max_nits"]:
+                h["min_nits"] = round(h["max_nits"] * (p[5] / 255) ** 2 / 100, 4)
+    return c
 
 
 def timings(path):
@@ -203,7 +252,9 @@ def build(path, out, profile, source):
 
 
 def main(a):
-    if len(a) == 4 and a[1] == "info" and a[3] in SOURCES:
+    if len(a) == 3 and a[1] == "caps":
+        print(json.dumps(caps(open(a[2], "rb").read())))
+    elif len(a) == 4 and a[1] == "info" and a[3] in SOURCES:
         print(json.dumps(info(a[2], a[3])))
     elif len(a) == 6 and a[1] == "build" and a[4] in ("auto", "y420", "rgb10", "rgb8") and a[5] in SOURCES:
         build(a[2], a[3], a[4], a[5])

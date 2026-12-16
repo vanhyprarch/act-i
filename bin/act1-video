@@ -13,6 +13,10 @@
     act1-video session menu|media  before the menu (Hyprland) or Kodi/Moonlight starts: apply
                                    the EDID profile; for the menu also write the mode Hyprland
                                    reads ($XDG_RUNTIME_DIR/act1/menu-mode)
+    act1-video session dv          before Plex DV / Jellyfin DV (CB1's Kodi, DV experiment) start:
+                                   the TV's own EDID (profile off). CB1 chooses the HDMI format
+                                   itself, and TV-led Dolby Vision needs RGB 8-bit at every
+                                   rate, which the automatic profile's 4:2:0-only 4K50/60 forbids
 
 Formats (F): auto | rgb10 | y420 | rgb8 | off. Automatic = the best format that fits
 each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit); off = Act I does not
@@ -291,7 +295,7 @@ def session(which):
         time.sleep(0.25)
     if time.time() - start >= 0.25:
         print(f"waited {time.time() - start:.1f} s for the TV")
-    profile = s["format"] if which == "menu" else media_profile(s)
+    profile = s["format"] if which == "menu" else "off" if which == "dv" else media_profile(s)
     r = root("apply", profile)
     print((r.stdout or r.stderr).strip())
     if which == "menu":
@@ -312,7 +316,7 @@ def main(a):
         open(KEEP if a[1] == "keep" else REVERT, "w").close()
     elif len(a) == 4 and a[1:3] == ["set", "media"] and a[3] in ("on", "off"):
         save("VIDEO_APPLY_MEDIA", a[3])
-    elif len(a) == 3 and a[1] == "session" and a[2] in ("menu", "media"):
+    elif len(a) == 3 and a[1] == "session" and a[2] in ("menu", "media", "dv"):
         session(a[2])
     else:
         sys.exit(__doc__)

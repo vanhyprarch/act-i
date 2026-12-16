@@ -6,7 +6,8 @@
 # cache or from Act I's own builds: ~/act1-build/kodi/out (kodi-gles with Act I's
 # patches), ~/act1-build/pkgs (other packages built from pkg/, e.g. python-bscpylgtv)
 # and ~/act1-build/extra (linux-cachyos-rc, the Experimental Kernel,
-# downloaded from CachyOS and checked against their signing key). Packages not
+# downloaded from CachyOS and checked against their signing key; linux-act1-dv and
+# kodi-act1-dv, the Dolby Vision kernel and Kodi, built from pkg/ on the build PC). Packages not
 # installed here (other GPU/CPU vendor) are downloaded at the version of the
 # current sync database.
 #   build-repo OUTDIR

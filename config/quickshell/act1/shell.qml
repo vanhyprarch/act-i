@@ -1,7 +1,7 @@
 // Act I — main menu (Quickshell 0.3)
 // Full-screen layer surface. Pages: home (app tiles Jellyfin / Plex / Moonlight +
 // settings + power buttons), Settings → Device Settings (Bluetooth
-// controllers, video, audio, network, system time, experimental kernel) and Multimedia Servers. Keyboard driven.
+// controllers, video, audio, network, system time, experimental features) and Multimedia Servers. Keyboard driven.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -25,7 +25,7 @@ ShellRoot {
     // No "Starting…" / "Shutting down…" lines under the home (user): the status line
     // only reports failures.
     function launch(key) {
-        if (key === "jellyfin" || key === "plex") {
+        if (["jellyfin", "plex", "kodi", "jellyfindv", "plexdv", "kodidv"].includes(key)) {
             kodi.command = ["act1-ctl", "kodi", key];
             kodi.running = true;
         } else if (key === "add") {
@@ -181,7 +181,7 @@ ShellRoot {
                 { key: "device", icon: "devices", title: "Device Settings",
                   subtitle: "Bluetooth, video, audio, network, keyboard, time, kernel" },
                 { key: "media", icon: "video_library", title: "Multimedia Servers",
-                  subtitle: "Playback settings for Jellyfin and Plex" },
+                  subtitle: "Playback settings for Jellyfin, Plex and Kodi" },
                 { key: "update", icon: "system_update", title: "Update",
                   subtitle: "Check for a new version of Act I and install it" }
             ]
@@ -206,8 +206,8 @@ ShellRoot {
                   subtitle: "Layout of the keyboards (Italian, English, German…)" },
                 { key: "time", icon: "schedule", title: "System Time",
                   subtitle: "Time zone (the clock is set automatically)" },
-                { key: "kernel", icon: "science", title: "Experimental Kernel",
-                  subtitle: "Start a newer Linux kernel (e.g. HDMI VRR on AMD)" }
+                { key: "kernel", icon: "science", title: "Experimental Features",
+                  subtitle: "Newer Linux kernels: HDMI VRR, Dolby Vision" }
             ]
             onBack: root.page = "settings"
             onOpen: key => root.page = key
@@ -290,6 +290,13 @@ ShellRoot {
             visible: root.page === "kernel"
             focus: visible
             onBack: root.page = "device"
+            onOpenPage: name => root.page = name
+        }
+        DvSettingsPage {
+            anchors.fill: parent
+            visible: root.page === "dvsettings"
+            focus: visible
+            onBack: root.page = "kernel"
         }
       }
     }

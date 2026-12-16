@@ -32,7 +32,8 @@ AUDIO_PROFILES = {
                     "audiooutput.channels": "1"},          # Kodi decodes + downmixes
 }
 
-# Applied at every Kodi start, on every Kodi data folder (Jellyfin, Plex), so a
+# Applied at every start of Jellyfin and Plex (not Kodi as it is: it keeps Kodi's own
+# add-on update settings, the user's choice), on every Kodi data folder, so a
 # profile created earlier with other values follows too.
 # general.addonupdates 2 = never: add-ons are part of an Act I release (pinned
 # versions, tested together); they change only with a new release.
@@ -51,7 +52,6 @@ SETTINGS = {
     "services.webserverpassword": "act1",
     # Needed to install the Jellyfin repository from zip.
     "addons.unknownsources": "true",
-    "general.settinglevel": "3",                   # expert
 }
 
 def main(settings):

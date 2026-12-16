@@ -11,7 +11,9 @@
 #   act1-publish push                   send "public" to GitHub (main); only when asked
 #
 # Identity of the public commits: git config act1.publishName / act1.publishEmail
-# (the GitHub account and its noreply address). Remote: "github".
+# (the GitHub account and the project's own address). Remote: "github".
+# Only master is published: "prepare" refuses any other branch (experiments live on
+# their own branches and worktrees, e.g. exp/cb1, and must never reach the public repo).
 # GitHub flags bursts of activity: publish rarely, in batches (never automatically).
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
@@ -51,6 +53,8 @@ case "${1:-}" in
         msg=${2:?usage: act1-publish prepare MESSAGE-FILE}
         [[ -s "$msg" ]] || die "empty message file: $msg"
         [[ -z "$(git status --porcelain)" ]] || die "commit your changes first (HEAD is what gets published)"
+        head=$(git symbolic-ref -q --short HEAD || echo "a detached HEAD")
+        [[ "$head" == master ]] || die "only master is published, not $head"
         name=$(git config act1.publishName) || die "git config act1.publishName is not set"
         email=$(git config act1.publishEmail) || die "git config act1.publishEmail is not set"
         tree=$(public_tree)

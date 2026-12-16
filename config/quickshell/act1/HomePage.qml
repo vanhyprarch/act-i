@@ -20,8 +20,19 @@ FocusScope {
     readonly property var builtin: [
         { key: "jellyfin", title: "Jellyfin",  logo: "logos/jellyfin.svg",  logoH: 0.58,
           c1: "#aa5cc3", c2: "#00a4dc", horizontal: true },
+        // Dolby Vision (Experimental Features): Jellyfin, Plex and Kodi on CB1's Kodi. While the
+        // experimental VRR and Dolby Vision kernel runs they take the place of Jellyfin and Plex
+        // and Kodi (same name, position and Hide setting); otherwise they are not shown.
+        { key: "jellyfindv", title: "Jellyfin", logo: "logos/jellyfin.svg", logoH: 0.58,
+          c1: "#aa5cc3", c2: "#00a4dc", horizontal: true },
         { key: "plex",     title: "Plex",      logo: "logos/plex.svg",      logoW: 0.56,
           c1: "#2a2c30", c2: "#121314", horizontal: false },
+        { key: "plexdv",   title: "Plex",      logo: "logos/plex.svg",      logoW: 0.56,
+          c1: "#2a2c30", c2: "#121314", horizontal: false },
+        { key: "kodi",     title: "Kodi",      logo: "logos/kodi.svg",      logoW: 0.62,
+          c1: "#1f2b35", c2: "#12181e", horizontal: false },
+        { key: "kodidv",   title: "Kodi",      logo: "logos/kodi.svg",      logoW: 0.62,
+          c1: "#1f2b35", c2: "#12181e", horizontal: false },
         { key: "youtube",  title: "YouTube",   logo: "logos/youtube.svg",   logoW: 0.62,
           c1: "#ffffff", c2: "#e6e6e6", horizontal: false },
         { key: "gaming",   title: "Moonlight", logo: "logos/moonlight.svg", logoH: 0.64,
@@ -31,10 +42,18 @@ FocusScope {
     // user added from Flathub (icon + tile colours taken from the icon), and the
     // web apps that are on (Settings → Apps → Web Apps, bin/act1-webapps).
     property var apps: ({ preinstalled: {}, apps: [], webapps: [] })
+    // The running kernel (`uname -r`), not the switch (it counts from the next start): with the
+    // VRR and Dolby Vision kernel (linux-act1-dv), Jellyfin, Plex and Kodi open on CB1's Kodi.
+    property bool dvKernel: false
+    readonly property var dvOf: ({ jellyfin: "jellyfindv", plex: "plexdv", kodi: "kodidv" })
     readonly property var entries: {
         const byKey = {};
-        for (const b of builtin)
-            if (apps.preinstalled[b.key] !== false) byKey[b.key] = b;
+        // keyed by the app (jellyfin, plex), so Reorder and Hide apply to both variants; the
+        // tile's own key says which one opens (jellyfindv, plexdv on the DV kernel)
+        for (const b of builtin) {
+            if (Object.values(dvOf).includes(b.key) || apps.preinstalled[b.key] === false) continue;
+            byKey[b.key] = dvKernel && dvOf[b.key] ? builtin.find(x => x.key === dvOf[b.key]) : b;
+        }
         for (const a of apps.apps || [])
             byKey["app:" + a.id] = { key: "app:" + a.id, title: a.name, logo: a.icon ? "file://" + a.icon : "",
                                      symbol: a.icon ? "" : "apps", logoH: 0.6, c1: a.c1, c2: a.c2, horizontal: false };
@@ -58,6 +77,12 @@ FocusScope {
         }
     }
     onVisibleChanged: if (visible) { appsProc.running = true; updateProc.running = true; }
+    Process {
+        id: kernelProc
+        command: ["uname", "-r"]
+        running: true
+        stdout: StdioCollector { onStreamFinished: page.dvKernel = text.indexOf("act1-dv") >= 0 }
+    }
     Component.onCompleted: { appsProc.running = true; updateProc.running = true; }
 
     readonly property int columns: 5

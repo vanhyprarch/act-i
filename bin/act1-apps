@@ -25,7 +25,7 @@
 
 User apps = apps installed from the menu (Add App), listed in ~/.config/act1/apps.json;
 only those can be removed / updated from Settings → Apps. Pre-installed apps (Jellyfin,
-Plex, YouTube, Moonlight) can only be hidden (APP_SHOW_<KEY> in settings.conf).
+Plex, Kodi, YouTube, Moonlight) can only be hidden (APP_SHOW_<KEY> in settings.conf).
 Installing and removing system-wide needs no password for local wheel users
 (Flatpak's own polkit rule).
 """
@@ -39,7 +39,7 @@ EXPORTS = "/var/lib/flatpak/exports/share/icons/hicolor"
 FLATHUB = "https://flathub.org/api/v2"
 UA = {"User-Agent": "act1-apps/1.0", "Content-Type": "application/json"}
 
-PREINSTALLED = [("jellyfin", "Jellyfin"), ("plex", "Plex"), ("youtube", "YouTube"), ("gaming", "Moonlight")]
+PREINSTALLED = [("jellyfin", "Jellyfin"), ("plex", "Plex"), ("kodi", "Kodi"), ("youtube", "YouTube"), ("gaming", "Moonlight")]
 SUGGESTED = [
     "com.valvesoftware.Steam", "com.valvesoftware.SteamLink", "org.libretro.RetroArch",
     "net.retrodeck.retrodeck", "io.github.streetpea.Chiaki4deck", "tv.plex.PlexHTPC",
@@ -185,11 +185,18 @@ def user_apps():
 
 def order_keys(apps=None):
     """Home grid order (Settings → Apps → Reorder App Icons): the saved order, then
-    anything new (a newly added app goes last, before Add App). Keys: the
-    pre-installed keys and "app:<id>"; hidden pre-installed apps keep their place."""
+    anything new (a newly added app goes last, before Add App; a pre-installed app new in
+    an Act I release, e.g. Kodi, goes right after the one before it in PREINSTALLED).
+    Keys: the pre-installed keys and "app:<id>"; hidden pre-installed apps keep their place."""
     keys = ([k for k, _ in PREINSTALLED] + ["app:" + a["id"] for a in (apps if apps is not None else user_apps())]
             + ["web:" + w["id"] for w in web_apps()])
     saved = [k for k in stored_order() if k in keys]
+    if saved:
+        pre = [k for k, _ in PREINSTALLED]
+        for i, k in enumerate(pre):
+            if k not in saved:
+                prev = next((p for p in reversed(pre[:i]) if p in saved), None)
+                saved.insert(saved.index(prev) + 1 if prev else 0, k)
     return saved + [k for k in keys if k not in saved]
 
 

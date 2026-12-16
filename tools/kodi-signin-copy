@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Act I — copy an add-on's sign-in from one Kodi data folder to another, only where it
+is missing. Kodi must be stopped.
+    kodi-signin-copy jellyfin|plex FROM_KODI_DATA TO_KODI_DATA
+
+Used by bin/act1-session between Jellyfin and Jellyfin DV, Plex and Plex DV (the Dolby
+Vision experiment: CB1's Kodi 22 next to Arch's Kodi 21, each with its own folder). The
+add-on folders cannot simply be shared: Kodi 22 writes add-on settings.xml as version 4,
+which Kodi 21 refuses ("unable to read setting values from version 4"). So only the
+sign-in moves, and only into a folder that has none:
+  jellyfin  JellyCon (plugin.video.jellycon): auth.json (server, user id, token) and the
+            server settings ipaddress, protocol, port, server_address, username
+  plex      PlexMod (script.plexmod): the myplex.* settings (the Plex account)
+Settings are written into the target's own settings.xml, which keeps its version (its
+Kodi's format); a missing one is created as version 2, which both Kodis read.
+Prints what it did; never prints the sign-in itself.
+"""
+import json, os, shutil, sys
+import xml.etree.ElementTree as ET
+
+JELLYCON = "plugin.video.jellycon"
+PLEXMOD = "script.plexmod"
+JELLYCON_SERVER = ["ipaddress", "protocol", "port", "server_address", "username"]
+
+
+def addon_dir(data, addon):
+    return os.path.join(data, "userdata/addon_data", addon)
+
+
+def settings(data, addon):
+    """{id: value} of the add-on's settings.xml (any version), {} if none."""
+    try:
+        root = ET.parse(os.path.join(addon_dir(data, addon), "settings.xml")).getroot()
+    except (OSError, ET.ParseError):
+        return {}
+    return {s.get("id"): s.text or "" for s in root.findall("setting")}
+
+
+def write_settings(data, addon, values):
+    path = os.path.join(addon_dir(data, addon), "settings.xml")
+    if os.path.exists(path):
+        tree = ET.parse(path)
+    else:
+        tree = ET.ElementTree(ET.Element("settings", version="2"))
+    root = tree.getroot()
+    by_id = {s.get("id"): s for s in root.findall("setting")}
+    for key, value in values.items():
+        s = by_id.get(key)
+        if s is None:
+            s = ET.SubElement(root, "setting", id=key)
+        s.text = value
+        s.attrib.pop("default", None)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    ET.indent(tree, space="    ")
+    tmp = path + ".act1-tmp"
+    tree.write(tmp, encoding="utf-8", xml_declaration=False)
+    os.replace(tmp, path)
+
+
+def jellycon_signed_in(data):
+    try:
+        auth = json.load(open(os.path.join(addon_dir(data, JELLYCON), "auth.json")))
+    except (OSError, ValueError):
+        return False
+    return isinstance(auth, dict) and any(isinstance(v, dict) and v.get("token") for v in auth.values())
+
+
+def plexmod_account(data):
+    return {k: v for k, v in settings(data, PLEXMOD).items() if k.startswith("myplex.") and v.strip()}
+
+
+def copy_jellyfin(src, dst):
+    if jellycon_signed_in(dst):
+        return "JellyCon: already signed in"
+    if not jellycon_signed_in(src):
+        return "JellyCon: no sign-in to copy"
+    os.makedirs(addon_dir(dst, JELLYCON), exist_ok=True)
+    tmp = os.path.join(addon_dir(dst, JELLYCON), "auth.json.act1-tmp")
+    shutil.copyfile(os.path.join(addon_dir(src, JELLYCON), "auth.json"), tmp)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, os.path.join(addon_dir(dst, JELLYCON), "auth.json"))
+    server = {k: v for k, v in settings(src, JELLYCON).items() if k in JELLYCON_SERVER}
+    if server:
+        write_settings(dst, JELLYCON, server)
+    return f"JellyCon: sign-in copied from {src} ({len(server)} server settings)"
+
+
+def copy_plex(src, dst):
+    if plexmod_account(dst):
+        return "PlexMod: already signed in"
+    account = plexmod_account(src)
+    if not account:
+        return "PlexMod: no sign-in to copy"
+    write_settings(dst, PLEXMOD, account)
+    return f"PlexMod: sign-in copied from {src}"
+
+
+def main(argv):
+    if len(argv) != 4 or argv[1] not in ("jellyfin", "plex"):
+        sys.exit(__doc__)
+    if os.system("pgrep -x kodi.bin >/dev/null") == 0:
+        sys.exit("Kodi is running: stop it first")
+    src, dst = argv[2], argv[3]
+    if not os.path.isdir(src):
+        return
+    print((copy_jellyfin if argv[1] == "jellyfin" else copy_plex)(src, dst))
+
+
+if __name__ == "__main__":
+    main(sys.argv)

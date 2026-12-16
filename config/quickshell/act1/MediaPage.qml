@@ -1,6 +1,6 @@
-// Act I — Settings → Multimedia Servers: playback settings shared by both
-// Kodi apps (Jellyfin and Plex). Stored and applied by bin/act1-media at the
-// next start of either app; the menu always wins over changes made in Kodi.
+// Act I — Settings → Multimedia Servers: playback settings shared by the Kodi
+// apps (Jellyfin, Plex, and Kodi itself for Playback, Audio and Subtitles). Stored and
+// applied by bin/act1-media at the next start of each; the menu wins over changes made in Kodi.
 import QtQuick
 import Quickshell.Io
 
@@ -71,6 +71,8 @@ FocusScope {
           help: "Signs out of the Jellyfin server and erases everything Jellyfin stored (database, cache, artwork, where you stopped), as after a fresh install. Your Multimedia Servers settings stay." },
         { kind: "reset", key: "plex", icon: "restart_alt", title: "Reset Plex",
           help: "Signs out of your Plex account and erases everything Plex stored (database, cache, artwork, where you stopped), as after a fresh install. Your Multimedia Servers settings stay." },
+        { kind: "reset", key: "kodi", icon: "restart_alt", title: "Reset Kodi",
+          help: "Erases everything Kodi stored (settings, sources, add-ons, database, cache, where you stopped), in both Kodi versions (with and without Dolby Vision), as after a fresh install. Your Multimedia Servers settings stay." },
         { kind: "header", title: "Playback" },
         { kind: "toggle", key: "match_frame_rate", icon: "slow_motion_video", title: "Match Frame Rate",
           help: "Switch the TV to the video's frame rate (e.g. 23.976 Hz for films) for smooth motion." },
@@ -82,22 +84,22 @@ FocusScope {
         { kind: "toggle", key: "passthrough", icon: "surround_sound", title: "Passthrough",
           help: "Send Dolby and DTS audio (Atmos and DTS:X included) to the TV as it is, when the TV accepts it. Off: the player decodes it to PCM." },
         { kind: "choice", key: "audio_language", icon: "record_voice_over", title: "Audio Language",
-          help: "Jellyfin: the file's default track, the film's original language, or a language (when the film has it). Plex follows your Plex account (plex.tv → Settings → Languages)." },
+          help: "Jellyfin and Kodi: the file's default track, the film's original language, or a language (when the film has it). Plex follows your Plex account (plex.tv → Settings → Languages)." },
         { kind: "header", title: "Subtitles" },
         { kind: "choice", key: "subtitles", icon: "subtitles", title: "Subtitles",
-          help: "Jellyfin: Always shows the subtitles in the language below when the film has them, even with audio in that language; Forced Only shows just signs and foreign-language parts. Plex follows your Plex account (plex.tv → Settings → Languages)." },
+          help: "Jellyfin and Kodi: Always shows the subtitles in the language below when the film has them, even with audio in that language; Forced Only shows just signs and foreign-language parts. Plex follows your Plex account (plex.tv → Settings → Languages)." },
         { kind: "choice", key: "subtitle_language", icon: "translate", title: "Subtitle Language",
-          help: "Language of the subtitles shown by default (Jellyfin)." },
+          help: "Language of the subtitles shown by default (Jellyfin and Kodi)." },
         { kind: "choice", key: "subtitle_size", icon: "format_size", title: "Subtitle Size",
-          help: "Size of the subtitles in Jellyfin and Plex. Subtitles stored as pictures (as on Blu-ray discs) keep their own size." },
+          help: "Size of the subtitles in Jellyfin, Plex and Kodi. Subtitles stored as pictures (as on Blu-ray discs) keep their own size." },
         { kind: "header", title: "Streaming" },
         { kind: "choice", key: "quality", icon: "speed", title: "Quality",
-          help: "Original plays the files as they are. A lower bitrate makes the server convert videos that exceed it." },
+          help: "Jellyfin and Plex: Original plays the files as they are. A lower bitrate makes the server convert videos that exceed it." },
         { kind: "header", title: "Codecs" },
         { kind: "toggle", key: "direct_play_hevc", icon: "movie", title: "Direct Play HEVC",
-          help: "On: HEVC (H.265) videos are played as they are. Off: the server converts them first." },
+          help: "Jellyfin and Plex: On, HEVC (H.265) videos are played as they are. Off, the server converts them first." },
         { kind: "toggle", key: "direct_play_av1", icon: "movie", title: "Direct Play AV1",
-          help: "On: AV1 videos are played as they are. Off: the server converts them first." }
+          help: "Jellyfin and Plex: On, AV1 videos are played as they are. Off, the server converts them first." }
     ]
     readonly property var selectable: rows.map((r, i) => r.kind === "header" ? -1 : i).filter(i => i >= 0)
     property int cursor: 0
@@ -159,7 +161,7 @@ FocusScope {
     property string resetApp: ""     // app being confirmed
     property int resetSel: 0         // 0 Cancel, 1 Reset
     property string resetMessage: ""
-    readonly property string resetName: resetApp === "plex" ? "Plex" : "Jellyfin"
+    readonly property string resetName: ({ jellyfin: "Jellyfin", plex: "Plex", kodi: "Kodi" })[resetApp] || "Jellyfin"
     function resetActivate() {
         if (resetSel === 1) {
             resetMessage = "Resetting " + resetName + "…";
@@ -221,7 +223,7 @@ FocusScope {
     }
     Text {
         anchors { right: list.right; baseline: heading.baseline }
-        text: page.picker === "" ? (page.resetMessage || "Jellyfin and Plex · applied at their next start")
+        text: page.picker === "" ? (page.resetMessage || "Jellyfin, Plex and Kodi · applied at their next start")
               : "Now: " + page.choiceLabel(page.pickerKey, page.values[page.pickerKey] || "")
         color: Theme.textMuted
         font { family: Theme.font; pixelSize: 20 }
@@ -302,7 +304,7 @@ FocusScope {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         text: page.locked(page.rows[page.selectedRow]) && page.modeKeys.indexOf(page.rows[page.selectedRow].key) >= 0
-              ? "Jellyfin and Plex stay at " + page.videoFixed + ": set in Device Settings → Video "
+              ? "Jellyfin, Plex and Kodi stay at " + page.videoFixed + ": set in Device Settings → Video "
                 + "(Apply to Multimedia Servers and Moonlight)."
               : page.rows[page.selectedRow] ? page.rows[page.selectedRow].help : ""
         color: Theme.textDim
@@ -342,8 +344,9 @@ FocusScope {
                     width: parent.width
                     wrapMode: Text.WordWrap
                     bottomPadding: 12
-                    text: (page.resetApp === "plex" ? "Signs out of your Plex account" : "Signs out of the Jellyfin server")
-                          + " and erases everything " + page.resetName + " stored: database, cache, artwork, "
+                    text: ({ plex: "Signs out of your Plex account and erases", kodi: "Erases",
+                             jellyfin: "Signs out of the Jellyfin server and erases" })[page.resetApp]
+                          + " everything " + page.resetName + " stored: database, cache, artwork, "
                           + "where you stopped. At its next start " + page.resetName + " is as after a fresh install."
                     color: Theme.textDim
                     font { family: Theme.font; pixelSize: 22 }

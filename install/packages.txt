@@ -63,3 +63,8 @@ python-gobject
 python-bscpylgtv
 # Experimental Kernel (Settings → Device Settings): CachyOS, x86-64-v3 CPUs only
 linux-cachyos-rc
+# Experimental VRR and Dolby Vision Support Kernel (Settings → Device Settings → Experimental
+# Features): LibreELEC x CB1's kernel and Kodi, built by Act I (pkg/linux-act1-dv,
+# pkg/kodi-act1-dv). Installed everywhere, used only while that switch is on.
+linux-act1-dv
+kodi-act1-dv

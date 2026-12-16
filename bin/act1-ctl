@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Act I — control helper called by the menu.
 #   act1-ctl kodi [APP] -> leave Hyprland and start Kodi (GBM); APP = jellyfin
-#                      (default) | plex, each with its own Kodi data folder
+#                      (default) | plex | kodi (Kodi as it is) | plexdv | jellyfindv | kodidv (on
+#                      CB1's Kodi, Dolby Vision experiment), each with its own Kodi data folder
 #   act1-ctl moonlight [ARGS...] -> leave Hyprland and start Moonlight on KMS
 #                      (ARGS go to Moonlight, e.g. "stream HOST APP")
 #   act1-ctl shell   -> leave Hyprland and drop to the tty
@@ -36,5 +37,5 @@ case "${1:-}" in
         # fall back to sudo when called from elsewhere (e.g. SSH).
         stop_graphical_session
         systemctl --no-ask-password "$1" 2>/dev/null || sudo -n systemctl "$1" ;;
-    *) echo "usage: act1-ctl kodi [jellyfin|plex]|moonlight|shell|poweroff|reboot" >&2; exit 2 ;;
+    *) echo "usage: act1-ctl kodi [jellyfin|plex|kodi|plexdv|jellyfindv|kodidv]|moonlight|shell|poweroff|reboot" >&2; exit 2 ;;
 esac

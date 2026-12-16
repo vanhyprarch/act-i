@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Act I — Settings → Device Settings → Experimental Kernel.
+"""Act I — Settings → Device Settings → Experimental Features: which Linux kernel starts.
 
-    act1-kernel status            JSON: running kernel, standard / experimental versions,
+    act1-kernel status            JSON: running kernel, standard / experimental / DV versions,
                                   which one starts next time
-    act1-kernel use experimental  start the experimental kernel from the next boot on
+    act1-kernel use experimental  start the experimental VRR kernel from the next boot on
+    act1-kernel use dv            start the experimental VRR and Dolby Vision kernel
     act1-kernel use standard      back to the standard Arch kernel
 
-The experimental kernel is CachyOS's linux-cachyos-rc (a release candidate of
-the next Linux version, e.g. 7.4-rc4 for HDMI VRR/ALLM on AMD), installed as a
-plain package next to Arch's `linux` (no CachyOS repositories). Its boot entry
-(act1-experimental.conf) is a copy of the standard entry with the other kernel
-and initramfs; the choice is the `default` line of systemd-boot's loader.conf.
-The standard entry always stays in the boot menu (3 s at power on) as a fallback.
+Two experimental kernels, at most one in use (the choice is the `default` line of
+systemd-boot's loader.conf, so they exclude each other):
+- experimental: CachyOS's linux-cachyos-rc (a release candidate of the next Linux
+  version, e.g. 7.4-rc4 for HDMI VRR/ALLM on AMD), installed as a plain package next to
+  Arch's `linux` (no CachyOS repositories); entry act1-experimental.conf.
+- dv: Act I's linux-act1-dv (the kernel of LibreELEC x CB1, Linux 7.4-rc4 with CB1's
+  Dolby Vision display patches; pkg/linux-act1-dv); entry act1-dv.conf. With it Jellyfin,
+  Plex and Kodi run on CB1's Kodi (kodi-act1-dv, /opt/kodi-act1-dv).
+Each entry is a copy of the standard entry with the other kernel and initramfs. The
+standard entry always stays in the boot menu (3 s at power on) as a fallback.
 Needs root for /boot: re-runs itself with sudo.
 """
 import glob, json, os, re, subprocess, sys
@@ -19,9 +24,15 @@ import glob, json, os, re, subprocess, sys
 BOOT = "/boot"
 LOADER = f"{BOOT}/loader/loader.conf"
 ENTRIES = f"{BOOT}/loader/entries"
-EXP_PKG = "linux-cachyos-rc"
-EXP_ENTRY = "act1-experimental.conf"
-EXP_KERNEL, EXP_INITRD = "/vmlinuz-linux-cachyos-rc", "/initramfs-linux-cachyos-rc.img"
+# choice -> (package, entry, kernel, initramfs, title prefix, marker in `uname -r`)
+KERNELS = {
+    "experimental": ("linux-cachyos-rc", "act1-experimental.conf",
+                     "/vmlinuz-linux-cachyos-rc", "/initramfs-linux-cachyos-rc.img",
+                     "Act I (experimental VRR kernel", "cachyos"),
+    "dv": ("linux-act1-dv", "act1-dv.conf",
+           "/vmlinuz-linux-act1-dv", "/initramfs-linux-act1-dv.img",
+           "Act I (experimental VRR and Dolby Vision kernel", "act1-dv"),
+}
 
 
 def pkg_version(name):
@@ -29,12 +40,13 @@ def pkg_version(name):
     return r.stdout.split()[1] if r.returncode == 0 else ""
 
 
-def pretty(name, version):
-    """linux 7.3.6.arch1-1 -> Linux 7.3.6 ; linux-cachyos-rc 7.4.rc4-1 -> Linux 7.4-rc4"""
+def pretty(version):
+    """7.3.6.arch1-1 -> Linux 7.3.6 ; 7.4.rc4-1 (CachyOS) / 7.4rc4-2 (Act I) -> Linux 7.4-rc4"""
     if not version:
         return ""
     v = version.split("-")[0]
-    v = re.sub(r"\.arch\d+$", "", v).replace(".rc", "-rc")
+    v = re.sub(r"\.arch\d+$", "", v)
+    v = re.sub(r"\.?rc(\d+)$", r"-rc\1", v)
     return f"Linux {v}"
 
 
@@ -49,8 +61,9 @@ def read_entry(path):
 
 def standard_entry():
     """The entry booting Arch's /vmlinuz-linux (act1.conf on Act I installs)."""
+    ours = tuple(k[1].rsplit(".", 1)[0] for k in KERNELS.values())
     for path in sorted(glob.glob(f"{ENTRIES}/*.conf")):
-        if os.path.basename(path).startswith("act1-experimental"):
+        if os.path.basename(path).startswith(ours):
             continue
         if ("linux", "/vmlinuz-linux") in read_entry(path):
             return path
@@ -87,30 +100,40 @@ def write(path, text):
     os.replace(tmp, path)
 
 
-def make_experimental_entry(std):
-    title = f"Act I (experimental kernel: {pretty(EXP_PKG, pkg_version(EXP_PKG))})"
-    out = [f"title   {title}"]
+def make_entry(std, which):
+    pkg, entry, kernel, initrd, title, _ = KERNELS[which]
+    out = [f"title   {title}: {pretty(pkg_version(pkg))})"]
     for key, value in read_entry(std):
         if key == "linux":
-            out.append(f"linux   {EXP_KERNEL}")
+            out.append(f"linux   {kernel}")
         elif key == "initrd" and re.match(r"/initramfs-linux(-fallback)?\.img$", value):
-            out.append(f"initrd  {EXP_INITRD}")
+            out.append(f"initrd  {initrd}")
         elif key in ("initrd", "options"):
             out.append(f"{key:<7} {value}")       # microcode images, kernel command line
-    write(f"{ENTRIES}/{EXP_ENTRY}", "\n".join(out) + "\n")
+    write(f"{ENTRIES}/{entry}", "\n".join(out) + "\n")
+
+
+def installed(which):
+    pkg, _, kernel, _, _, _ = KERNELS[which]
+    return pretty(pkg_version(pkg)) if pkg_version(pkg) and os.path.exists(BOOT + kernel) else ""
 
 
 def status():
     std = standard_entry()
-    exp_installed = bool(pkg_version(EXP_PKG)) and os.path.exists(BOOT + EXP_KERNEL)
     default = loader_default()
     running = os.uname().release
+    nxt = "standard"
+    for which, k in KERNELS.items():
+        if default == k[1] or default.startswith(k[1].rsplit(".", 1)[0] + "."):
+            nxt = which
     return {
         "running": running,
-        "running_experimental": "cachyos" in running,
-        "standard": pretty("linux", pkg_version("linux")),
-        "experimental": pretty(EXP_PKG, pkg_version(EXP_PKG)) if exp_installed else "",
-        "next": "experimental" if default.startswith("act1-experimental") else "standard",
+        "running_experimental": KERNELS["experimental"][5] in running,
+        "running_dv": KERNELS["dv"][5] in running,
+        "standard": pretty(pkg_version("linux")),
+        "experimental": installed("experimental"),
+        "dv": installed("dv"),
+        "next": nxt,
         "standard_entry": os.path.basename(std) if std else "",
     }
 
@@ -119,11 +142,11 @@ def use(which):
     std = standard_entry()
     if not std:
         sys.exit("standard boot entry (linux /vmlinuz-linux) not found")
-    if which == "experimental":
-        if not status()["experimental"]:
-            sys.exit(f"the experimental kernel ({EXP_PKG}) is not installed")
-        make_experimental_entry(std)
-        set_loader_default(EXP_ENTRY)
+    if which in KERNELS:
+        if not installed(which):
+            sys.exit(f"the {which} kernel ({KERNELS[which][0]}) is not installed")
+        make_entry(std, which)
+        set_loader_default(KERNELS[which][1])
     else:
         set_loader_default(os.path.basename(std))
     print(f"next start: {which} kernel")
@@ -134,7 +157,7 @@ def main(argv):
         os.execvp("sudo", ["sudo", "-n", os.path.realpath(argv[0])] + argv[1:])
     if argv[1:] in ([], ["status"]):
         print(json.dumps(status()))
-    elif len(argv) == 3 and argv[1] == "use" and argv[2] in ("experimental", "standard"):
+    elif len(argv) == 3 and argv[1] == "use" and argv[2] in ("experimental", "dv", "standard"):
         use(argv[2])
     else:
         sys.exit(__doc__)

@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Act I — Dolby Vision Settings (Settings → Device Settings → Experimental Features, under
+"Experimental VRR and Dolby Vision Support Kernel"): how CB1's Kodi plays Dolby Vision and
+HDR10+ and what it knows about the TV. One set for Jellyfin, Plex and Kodi on CB1's Kodi
+(the DV kernel); bin/act1-session writes it into the app's guisettings.xml before each
+start, so the menu wins over changes made in Kodi (the playback menu's choices for one
+film stay free). Stored in ~/.config/act1/settings.conf (DV_*).
+
+    act1-dv get              JSON for the menu: values, choices, the TV's capabilities and
+                             the effective choices (Automatic resolved for the TV connected now)
+    act1-dv set KEY VALUE    store one value (KEY below)
+    act1-dv kodi             CB1's settings to write, one "dvbridge.<id>=<value>" per line
+
+KEY          settings.conf        values
+mode         DV_MODE              auto (default) | manual
+dv           DV_FILM_DV           tv | tvlight | hdr10plus | hdr10 | lldv | kodi     (manual)
+hdr10plus    DV_FILM_HDR10PLUS    native | hdr10 | dv                                (manual)
+hybrid       DV_FILM_HYBRID       dv | hdr10plus                                     (manual)
+peak         DV_TV_PEAK           0 (not set) or 50-10000 nits
+panel        DV_TV_PANEL          oled | lcd (default) | projector
+gamut        DV_TV_GAMUT          p3 (default) | bt2020 | bt709
+
+Automatic, from what the TV connected now declares in its EDID (tools/act1-edid.py caps):
+  Dolby Vision TV        DV films: Master Reference (TV-led, full FEL); HDR10+ films: as
+                         Dolby Vision (CB1's Dolby Vision Rendering: TV-led DV with metadata
+                         built from the film's HDR10+ scene statistics, pixels untouched; it
+                         falls back to HDR10 itself when they are missing — the user's choice,
+                         more faithful than the TV's own HDR10 guess); DV + HDR10+: as DV
+  HDR10+ TV, no DV       DV films: converted to HDR10+ (dynamic metadata per frame, the TV
+                         maps); HDR10+ films: native HDR10+; DV + HDR10+ files: as HDR10+
+                         (the authored HDR10+ metadata)
+  HDR10 TV               DV films: converted to HDR10 — mapped to the TV (HDR10 LLDV
+                         Reference) once its peak is known, else with the film's metadata
+                         (HDR10 Rendering); HDR10+ films: plain HDR10
+  no HDR / unreadable    no HDR: Kodi's own playback; unreadable EDID: CB1's defaults
+CB1 itself does not pick a circuit by the TV: an unavailable one only shows its reason.
+Switching to manual starts from what Automatic chose for the TV connected then, so one row
+can be changed without the others moving.
+
+The TV figures go to both of CB1's groups: HDR10 rendering (expertpeak / expertblack /
+expertgamut) and the TV profile (tvpeak / tvpanel / tvgamut).
+"""
+import json, os, subprocess, sys
+
+HOME = os.path.expanduser("~")
+HERE = os.path.dirname(os.path.realpath(__file__))
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+
+ITEMS = {   # key: (settings.conf name, allowed values, default)
+    "mode":      ("DV_MODE", ["auto", "manual"], "auto"),
+    "dv":        ("DV_FILM_DV", ["tv", "tvlight", "hdr10plus", "hdr10", "lldv", "kodi"], "tv"),
+    "hdr10plus": ("DV_FILM_HDR10PLUS", ["native", "hdr10", "dv"], "hdr10"),
+    "hybrid":    ("DV_FILM_HYBRID", ["dv", "hdr10plus"], "dv"),
+    "panel":     ("DV_TV_PANEL", ["oled", "lcd", "projector"], "lcd"),
+    "gamut":     ("DV_TV_GAMUT", ["p3", "bt2020", "bt709"], "p3"),
+    "peak":      ("DV_TV_PEAK", None, "0"),
+}
+LABELS = {
+    "mode": {"auto": "Automatic (for this TV)", "manual": "Manual"},
+    "dv": {"tv": "Dolby Vision (the TV maps it)", "tvlight": "Dolby Vision, lighter on the graphics",
+           "hdr10plus": "Converted to HDR10+", "hdr10": "Converted to HDR10 for this TV",
+           "lldv": "Low-Latency Dolby Vision", "kodi": "As Kodi plays it (no CB1)"},
+    "hdr10plus": {"native": "HDR10+", "hdr10": "Plain HDR10", "dv": "As Dolby Vision"},
+    "hybrid": {"dv": "As Dolby Vision", "hdr10plus": "As HDR10+"},
+    "panel": {"oled": "OLED", "lcd": "LCD / Mini-LED", "projector": "Projector"},
+    "gamut": {"p3": "P3-D65 (most HDR TVs)", "bt2020": "BT.2020", "bt709": "BT.709"},
+}
+PEAKS = [0] + list(range(300, 1000, 50)) + list(range(1000, 2000, 100)) + [2000, 2500, 3000, 4000]
+
+# CB1's guisettings ids and values (Kodi > Settings > Player > CB1 Playback)
+OUTPUTMODE = {"tv": 4, "tvlight": 0, "hdr10plus": 1, "hdr10": 1, "lldv": 7, "kodi": 2}
+HDR10PLUS_SOURCE = {"native": 5, "hdr10": 0, "dv": 3}
+HYBRID_SOURCE = {"dv": 0, "hdr10plus": 1}
+EXPERT_BLACK = {"oled": 0, "lcd": 1, "projector": 2}         # estimated black floor presets
+TV_PANEL = {"oled": 1, "lcd": 2, "projector": 0}             # TV profile: Unset / OLED / LCD
+GAMUT = {"bt709": 1, "p3": 2, "bt2020": 3}                   # same numbers in both groups
+
+
+def read_settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.rstrip("\n").split("=", 1)
+                s[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return s
+
+
+def write_setting(name, value):
+    s = read_settings()
+    s[name] = value
+    os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("# Act I — settings chosen in the menu (written by the menu)\n")
+        for k, v in s.items():
+            f.write(f"{k}={v}\n")
+    os.replace(tmp, SETTINGS)
+
+
+def valid_peak(v):
+    try:
+        n = int(float(v))
+    except ValueError:
+        return None
+    return n if n == 0 or 50 <= n <= 10000 else None
+
+
+def values():
+    s = read_settings()
+    v = {}
+    for key, (name, allowed, default) in ITEMS.items():
+        x = s.get(name, default)
+        if key == "peak":
+            v[key] = valid_peak(x) or 0
+        else:
+            v[key] = x if x in allowed else default
+    return v
+
+
+def tv_caps():
+    """The connected TV's HDR capabilities, or None. Its own EDID (act1-edid keeps a copy
+    in /run/act1-edid), else the one the kernel uses."""
+    conn = subprocess.run([os.path.join(HERE, "act1-hw"), "CONNECTOR"], capture_output=True,
+                          text=True).stdout.strip()
+    if not conn:
+        return None
+    paths = [f"/run/act1-edid/{conn}.real"] + \
+        [os.path.join("/sys/class/drm", d, "edid") for d in sorted(os.listdir("/sys/class/drm"))
+         if d.endswith("-" + conn)]
+    for p in paths:
+        try:
+            if os.path.getsize(p) >= 128:
+                r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "../tools/act1-edid.py"),
+                                    "caps", p], capture_output=True, text=True, timeout=10)
+                return json.loads(r.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    return None
+
+
+def effective(v, tv):
+    """What is applied: the manual choices, or Automatic resolved for this TV."""
+    name = (tv or {}).get("name") or "This TV"
+    if v["mode"] == "manual":
+        dv, hp, hy, why = v["dv"], v["hdr10plus"], v["hybrid"], "Manual"
+    elif tv is None:
+        dv, hp, hy, why = "tv", "hdr10", "dv", "TV not recognised: CB1's defaults"
+    elif tv.get("dv"):
+        dv, hp, hy, why = "tv", "dv", "dv", f"{name}: Dolby Vision ({tv['dv']['interface']})"
+    elif tv.get("hdr10plus"):
+        dv, hp, hy, why = "hdr10plus", "native", "hdr10plus", f"{name}: HDR10+, no Dolby Vision"
+    elif tv.get("hdr", {}).get("pq"):
+        dv, hp, hy, why = "hdr10", "hdr10", "dv", f"{name}: HDR10, no Dolby Vision or HDR10+"
+    else:
+        dv, hp, hy, why = "kodi", "hdr10", "dv", f"{name}: no HDR"
+    edid_peak = (tv or {}).get("hdr", {}).get("max_nits") or 0
+    peak, peak_from = (v["peak"], "set by you") if v["peak"] else \
+        ((edid_peak, "declared by the TV") if edid_peak else (0, "not set"))
+    return {"dv": dv, "hdr10plus": hp, "hybrid": hy, "why": why, "peak": peak,
+            "peak_from": peak_from, "edid_peak": edid_peak,
+            # converted to HDR10: mapped to the TV only with a known peak (HDR10 LLDV Reference)
+            "hdr10_mapped": dv == "hdr10" and peak > 0,
+            "peak_needed": dv == "hdr10"}
+
+
+def kodi(v, e):
+    hdr10method = {"hdr10plus": 2, "hdr10": 1 if e["hdr10_mapped"] else 0}.get(e["dv"], 0)
+    out = {
+        "dvbridge.outputmode": OUTPUTMODE[e["dv"]],
+        "dvbridge.hdr10method": hdr10method,
+        "dvbridge.hdr10plussource": HDR10PLUS_SOURCE[e["hdr10plus"]],
+        "dvbridge.hybridsource": HYBRID_SOURCE[e["hybrid"]],
+        "dvbridge.expertpeak": e["peak"],
+        "dvbridge.tvpeak": e["peak"],
+        "dvbridge.expertblack": EXPERT_BLACK[v["panel"]],
+        "dvbridge.tvpanel": TV_PANEL[v["panel"]],
+        "dvbridge.expertgamut": GAMUT[v["gamut"]],
+        "dvbridge.tvgamut": GAMUT[v["gamut"]],
+    }
+    return "\n".join(f"{k}={val}" for k, val in out.items())
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd == "get" and len(argv) == 2:
+        v, tv = values(), tv_caps()
+        print(json.dumps({"values": v, "tv": tv, "effective": effective(v, tv),
+                          "choices": {k: list(LABELS[k].items()) for k in LABELS},
+                          "peaks": PEAKS}))
+    elif cmd == "set" and len(argv) == 4 and argv[2] in ITEMS:
+        name, allowed, _ = ITEMS[argv[2]]
+        if argv[2] == "peak":
+            if valid_peak(argv[3]) is None:
+                sys.exit("peak: 0 (not set) or 50-10000 nits")
+            write_setting(name, str(valid_peak(argv[3])))
+        elif argv[3] in allowed:
+            if argv[2] == "mode" and argv[3] == "manual" and values()["mode"] == "auto":
+                # Manual starts from Automatic's choices for this TV
+                e = effective(values(), tv_caps())
+                for k in ("dv", "hdr10plus", "hybrid"):
+                    write_setting(ITEMS[k][0], e[k])
+            write_setting(name, argv[3])
+        else:
+            sys.exit(f"{argv[2]}: one of {', '.join(allowed)}")
+        print(f"{argv[2]}: {argv[3]}")
+    elif cmd == "kodi" and len(argv) == 2:
+        v = values()
+        print(kodi(v, effective(v, tv_caps())))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

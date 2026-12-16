@@ -1,0 +1,8 @@
+# build products never belong in git (builds run in lab/build)
+src/
+pkg/
+*.tar.gz
+*.tar.bz2
+*.tar.xz
+*.pkg.tar.zst
+*.log
