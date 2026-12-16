@@ -37,3 +37,11 @@
 .intro-aside>p+p{margin-top:14px}
 .button.primary,.button.primary:hover{color:#1b1416}
 .button.primary .download-size{color:#5a4a3c}
+
+.news{display:flex;align-items:baseline;gap:9px;margin:-6px 0 18px;font-size:15px;line-height:1.6;color:var(--muted)}
+.news strong{color:var(--ink)}
+.news a{color:#f1d3a1}
+.news .status-dot{transform:translateY(-2px)}
+.features-list dt em{font-style:normal;font-weight:400;color:var(--muted);font-size:.85em}
+.download-links{flex-shrink:0}.download-links .button{white-space:nowrap}
+.intro-copy p.news{margin:-4px 0 22px}

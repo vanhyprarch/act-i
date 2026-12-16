@@ -36,10 +36,13 @@
       <div class="intro-grid">
         <div class="intro-copy">
           <p class="lead">Your films, as they were made.<br><span>Your games, at 120 Hz.</span></p>
-          <p>Act I turns a small PC next to your TV into the heart of your home theater. It starts straight into one full-screen menu with your <strong>Jellyfin</strong> and <strong>Plex</strong> libraries, <strong>game streaming</strong> from your PC, <strong>YouTube</strong> and any app from <strong>Flathub</strong> — driven by a simple remote, a keyboard or a game controller, and a mouse for the apps that want one.</p>
+          <p class="news"><span class="status-dot" aria-hidden="true"></span><span><strong>New in 2026.12-alpha3: Dolby Vision</strong>, highly experimental. <a href="#dolby-vision">Details&nbsp;<span aria-hidden="true">↓</span></a></span></p>
+          <p>Act I turns a small PC next to your TV into the heart of your home theater. It starts straight into one full-screen menu with your <strong>Jellyfin</strong> and <strong>Plex</strong> libraries, <strong>Kodi</strong>, <strong>game streaming</strong> from your PC, <strong>YouTube</strong> and any app from <strong>Flathub</strong> — driven by a simple remote, a keyboard or a game controller, and a mouse for the apps that want one.</p>
         </div>
         <div class="intro-aside">
-          <p>Made for people who care about picture and sound: films at their <strong>native frame rate</strong>, <strong>HDR10</strong> straight to the TV, and <strong>lossless audio</strong> — Dolby TrueHD and DTS-HD, Atmos included — reaching your receiver or soundbar untouched. An optional experimental kernel from <a href="https://cachyos.org" target="_blank" rel="noopener">CachyOS</a> adds 4K 120 Hz HDR with variable refresh rate (VRR) on AMD graphics with an HDMI 2.1 port.</p>
+          <p>Made for people who care about picture and sound: films at their <strong>native frame rate</strong>, <strong>HDR10</strong> straight to the TV, and <strong>lossless audio</strong> — Dolby TrueHD and DTS-HD, Atmos included — reaching your receiver or soundbar untouched.</p>
+          <p><strong>New, and highly experimental: Dolby Vision.</strong> Built on the work of <a href="https://github.com/CroqueMr/libreelec-CB1" target="_blank" rel="noopener">LibreELEC × CB1</a>, an optional kernel and Kodi bring Dolby Vision to a PC: a Dolby Vision TV gets it to process itself, as from a licensed player — profile 7 with its full enhancement layer included — and other TVs get it converted to HDR10+ or HDR10. Off by default; not certified by Dolby.</p>
+          <p>Another optional experimental kernel, from <a href="https://cachyos.org" target="_blank" rel="noopener">CachyOS</a>, adds 4K 120 Hz HDR with variable refresh rate (VRR) on AMD graphics with an HDMI 2.1 port.</p>
           <p>One ISO does both: try Act I <strong>live</strong> from a USB stick, without touching your disk, or <strong>install</strong> it.</p>
           <div class="hero-actions"><a class="button primary" href="#install">Download the ISO <span aria-hidden="true">↓</span></a><span class="release-label"><span class="status-dot" aria-hidden="true"></span>2026.12 alpha · x86_64</span></div>
         </div>
@@ -73,19 +76,27 @@
           <a href="assets/screenshots/info-3840.webp" target="_blank" rel="noopener" aria-label="Open the full-size screenshot: Getting around"><img src="assets/screenshots/info-1280.webp" srcset="assets/screenshots/info-640.webp 640w, assets/screenshots/info-1280.webp 1280w, assets/screenshots/info-1920.webp 1920w, assets/screenshots/info-3840.webp 3840w" sizes="(max-width: 620px) calc(100vw - 36px), (max-width: 1200px) 50vw, 580px" alt="The Info page: how to move, close an app and pair controllers." width="1280" height="720" loading="lazy" decoding="async"></a>
         </figure>
       </div>
+      <div class="tiling-shot">
+        <figure class="screenshot">
+          <figcaption><span class="image-label">Dolby Vision Settings <em class="image-hint">(highly experimental)</em></span><span class="image-hint" aria-hidden="true">↗</span></figcaption>
+          <a href="assets/screenshots/dolby-vision-3840.webp" target="_blank" rel="noopener" aria-label="Open the full-size screenshot: Dolby Vision Settings"><img src="assets/screenshots/dolby-vision-1280.webp" srcset="assets/screenshots/dolby-vision-640.webp 640w, assets/screenshots/dolby-vision-1280.webp 1280w, assets/screenshots/dolby-vision-1920.webp 1920w, assets/screenshots/dolby-vision-3840.webp 3840w" sizes="(max-width: 620px) calc(100vw - 36px), (max-width: 850px) calc(100vw - 48px), (min-width: 1450px) 1160px, (min-width: 1200px) 1120px, calc(100vw - 80px)" width="1280" height="720" loading="lazy" alt="Dolby Vision Settings: the TV is recognised as an LG with Dolby Vision; Playback is Automatic, so Dolby Vision films are processed by the TV and HDR10+ films play as Dolby Vision; the TV figures are not needed for this TV"></a>
+        </figure>
+      </div>
+      <p class="image-caption">Dolby Vision Settings: Act I reads what the TV declares and chooses how Dolby Vision and HDR10+ play.</p>
     </section>
 
     <section class="section features-section" id="features" aria-labelledby="features-title">
       <div class="wrap">
         <div class="section-heading"><div><p class="eyebrow">02 / Picture and sound</p><h2 id="features-title">Made for the home theater.</h2></div><p>Everything a TV box needs, in one place.</p></div>
         <dl class="features-list">
-          <div><dt><span aria-hidden="true">01</span>Films</dt><dd>Jellyfin and Plex in Kodi, with the TV switched to each film’s frame rate and resolution, HDR10 passed through, 10-bit colour, and audio and subtitle languages chosen for you.</dd></div>
-          <div><dt><span aria-hidden="true">02</span>Sound</dt><dd>Dolby Digital Plus, TrueHD and DTS-HD sent as they are to your receiver or soundbar. Channels and formats come from what your TV or receiver declares. The system volume can stay at 100% so the amplifier is in charge — or, on recent LG TVs, the volume keys can drive the TV’s own volume.</dd></div>
-          <div><dt><span aria-hidden="true">03</span>Games</dt><dd>Moonlight streaming from your gaming PC up to 4K 120 Hz with HDR on HDMI 2.1, VRR with the experimental kernel, and Bluetooth controllers with motion controls.</dd></div>
-          <div><dt><span aria-hidden="true">04</span>Apps</dt><dd>YouTube in its TV interface, and any app from Flathub, shown full screen.</dd></div>
-          <div><dt><span aria-hidden="true">05</span>Picture</dt><dd>Resolution, frame rate and HDMI colour format for the menu and apps, tried safely: if the TV shows nothing, the previous setting comes back by itself.</dd></div>
-          <div><dt><span aria-hidden="true">06</span>Control</dt><dd>A simple USB or Bluetooth remote, an air mouse, a keyboard or a game controller. HDMI-CEC — the TV’s own remote — needs extra hardware and is not supported.</dd></div>
-          <div><dt><span aria-hidden="true">07</span>Updates</dt><dd>About every three months, installed only when you choose, from <strong>Settings → Update</strong>. The version before each update stays one choice away in the boot menu.</dd></div>
+          <div><dt><span aria-hidden="true">01</span>Films</dt><dd>Jellyfin and Plex in Kodi, and Kodi itself, with the TV switched to each film’s frame rate and resolution, HDR10 passed through, 10-bit colour, and audio and subtitle languages chosen for you.</dd></div>
+          <div id="dolby-vision"><dt><span aria-hidden="true">02</span>Dolby Vision <em>(highly experimental)</em></dt><dd>An optional kernel and Kodi from <a href="https://github.com/CroqueMr/libreelec-CB1" target="_blank" rel="noopener">LibreELEC × CB1</a>, turned on in <strong>Settings → Device Settings → Experimental Features</strong>, for Jellyfin, Plex and Kodi alike. On a Dolby Vision TV the TV does the Dolby Vision processing, as with a licensed player: profiles 5, 7 (with the full enhancement layer of UHD Blu-ray remuxes), 8.1 and 8.4, smooth up to 4K 60 Hz even on an Intel N100, and HDR10+ films play as Dolby Vision too. On other TVs Dolby Vision is converted to HDR10+ (scene by scene, the TV maps it) or to HDR10 mapped to the TV’s peak brightness. Act I picks all this from what the TV declares, or you set it in Dolby Vision Settings. Tested so far on an Intel N100 with an LG OLED; not certified by Dolby.</dd></div>
+          <div><dt><span aria-hidden="true">03</span>Sound</dt><dd>Dolby Digital Plus, TrueHD and DTS-HD sent as they are to your receiver or soundbar. Channels and formats come from what your TV or receiver declares. The system volume can stay at 100% so the amplifier is in charge — or, on recent LG TVs, the volume keys can drive the TV’s own volume.</dd></div>
+          <div><dt><span aria-hidden="true">04</span>Games</dt><dd>Moonlight streaming from your gaming PC up to 4K 120 Hz with HDR on HDMI 2.1, VRR with the experimental kernel, and Bluetooth controllers with motion controls.</dd></div>
+          <div><dt><span aria-hidden="true">05</span>Apps</dt><dd>YouTube in its TV interface, and any app from Flathub, shown full screen.</dd></div>
+          <div><dt><span aria-hidden="true">06</span>Picture</dt><dd>Resolution, frame rate and HDMI colour format for the menu and apps, tried safely: if the TV shows nothing, the previous setting comes back by itself.</dd></div>
+          <div><dt><span aria-hidden="true">07</span>Control</dt><dd>A simple USB or Bluetooth remote, an air mouse, a keyboard or a game controller. HDMI-CEC — the TV’s own remote — needs extra hardware and is not supported.</dd></div>
+          <div><dt><span aria-hidden="true">08</span>Updates</dt><dd>About every three months, installed only when you choose, from <strong>Settings → Update</strong>. The version before each update stays one choice away in the boot menu.</dd></div>
         </dl>
       </div>
     </section>
@@ -96,7 +107,8 @@
         <div><dt><span aria-hidden="true">01</span>Arch, frozen at a tested state</dt><dd>Act I uses Arch Linux’s own packages, but not its daily stream of updates: each release is one set of package versions tested together, and an update moves the whole system to the next tested set at once.</dd></div>
         <div><dt><span aria-hidden="true">02</span>A light menu</dt><dd>The menu is a <a href="https://quickshell.org" target="_blank" rel="noopener">Quickshell</a> interface on <a href="https://hyprland.org" target="_blank" rel="noopener">Hyprland</a>; YouTube and Flathub apps open inside it.</dd></div>
         <div><dt><span aria-hidden="true">03</span>Players straight on the screen</dt><dd>Jellyfin, Plex (both in Kodi) and Moonlight do not run inside Hyprland: when you open one, the menu steps aside and the player drives the display directly. With nothing in between, even a low-power PC plays 4K HDR smoothly, with hardware video decoding.</dd></div>
-        <div><dt><span aria-hidden="true">04</span>Tested at length</dt><dd>On an Intel N100 mini PC and on an AMD Ryzen 7 8745H mini PC (Radeon 780M), with LG and Samsung TVs.</dd></div>
+        <div><dt><span aria-hidden="true">04</span>Dolby Vision from LibreELEC × CB1</dt><dd>Act I builds CB1’s kernel patches and its Kodi for Arch; they install next to the standard kernel and Kodi and are used only while the experimental switch is on.</dd></div>
+        <div><dt><span aria-hidden="true">05</span>Tested at length</dt><dd>On an Intel N100 mini PC and on an AMD Ryzen 7 8745H mini PC (Radeon 780M), with LG and Samsung TVs.</dd></div>
       </dl>
     </section>
 
@@ -110,12 +122,12 @@
         <li><span class="step-number" aria-hidden="true">1</span><div><h3>Download the ISO</h3><p>One file of about 4.1 GB: the whole system, every package, YouTube and the Jellyfin and Plex add-ons.</p></div></li>
         <li><span class="step-number" aria-hidden="true">2</span><div><h3>Put it on a USB stick</h3><p>Copy it to a <a href="https://www.ventoy.net" target="_blank" rel="noopener">Ventoy <span aria-hidden="true">↗</span></a> stick, or write it to a USB stick.</p></div></li>
         <li><span class="step-number" aria-hidden="true">3</span><div><h3>Try it live, then install it</h3><p>Boot the stick and choose <strong>Try Act I</strong> to run it live from the stick, without touching the disk, or <strong>Install Act I</strong> to erase the disk you choose and install. It asks for the keyboard, the disk, a user name and a password.</p></div></li>
-        <li><span class="step-number" aria-hidden="true">4</span><div><h3>Sit down</h3><p>Sign in to Jellyfin or Plex from their tiles and pair Moonlight with your PC. Act I updates itself from <strong>Settings → Update</strong> whenever you choose.</p></div></li>
+        <li><span class="step-number" aria-hidden="true">4</span><div><h3>Sit down</h3><p>Sign in to Jellyfin or Plex from their tiles and pair Moonlight with your PC. Then open <strong>Settings → Update</strong> to move to the latest version (the ISO is 2026.12 alpha; Dolby Vision comes with the update). After that, Act I updates itself whenever you choose.</p></div></li>
       </ol>
 
       <div class="downloads">
-        <div><h3>Act I 2026.12 alpha</h3><p>One ISO to try Act I live or to install it. An early version: it works every day on the machines it was developed on, but expect rough edges.</p></div>
-        <div class="download-links"><a class="button primary" href="iso/act1-2026.12-alpha-x86_64.iso">Download the ISO <span class="download-size">4.1 GB</span><span aria-hidden="true">↓</span></a><a class="metadata-link" href="iso/act1-2026.12-alpha-x86_64.iso.sha256">SHA-256 file <span aria-hidden="true">↓</span></a><a class="metadata-link" href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-alpha" target="_blank" rel="noopener">Release notes on GitHub <span aria-hidden="true">↗</span></a></div>
+        <div><h3>Act I 2026.12 alpha</h3><p>One ISO to try Act I live or to install it. An early version: it works every day on the machines it was developed on, but expect rough edges. The latest version is <strong>2026.12-alpha3</strong>: install from this ISO, then update from <strong>Settings → Update</strong>.</p></div>
+        <div class="download-links"><a class="button primary" href="iso/act1-2026.12-alpha-x86_64.iso">Download the ISO <span class="download-size">4.1 GB</span><span aria-hidden="true">↓</span></a><a class="metadata-link" href="iso/act1-2026.12-alpha-x86_64.iso.sha256">SHA-256 file <span aria-hidden="true">↓</span></a><a class="metadata-link" href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-alpha3" target="_blank" rel="noopener">Release notes on GitHub <span aria-hidden="true">↗</span></a></div>
       </div>
       <details class="checksums"><summary>SHA-256 checksum</summary><dl><div><dt>act1-2026.12-alpha-x86_64.iso</dt><dd><code>bb116c4bcae4b497cc9d3da7189a28856ea994ce3b7fa5cfbb4ab65896ef42d2</code></dd></div></dl></details>
     </section>

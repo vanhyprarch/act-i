@@ -65,6 +65,12 @@ One ISO does both: try Act I **live** from a USB stick, without touching your di
   </tr>
 </table>
 
+<p align="center">
+  <a href="assets/readme/dolby-vision.webp"><img src="assets/readme/dolby-vision.webp" alt="Dolby Vision Settings: the TV is recognised as an LG with Dolby Vision; Playback is Automatic, so Dolby Vision films are processed by the TV and HDR10+ films play as Dolby Vision" width="960"></a>
+  <br>
+  <sub>Dolby Vision Settings (highly experimental): Act I reads what the TV declares and chooses how Dolby Vision and HDR10+ play.</sub>
+</p>
+
 ## Made for the home theater
 
 | | What you get |
