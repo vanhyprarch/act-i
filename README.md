@@ -9,21 +9,31 @@
 <p align="center">
   <a href="https://vanhyprarch.it/acti/">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-alpha">Release notes</a> ·
+  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-alpha3">Release notes</a> ·
   <a href="TECHNICAL.md">Technical overview</a>
 </p>
 
 Act I turns a small PC next to your TV into the heart of your home theater. It starts
 straight into one full-screen menu and puts your **Jellyfin** and
-**Plex** libraries, **game streaming** from your PC, **YouTube** and any app from **Flathub**
+**Plex** libraries, **Kodi**, **game streaming** from your PC, **YouTube** and any app from **Flathub**
 behind it, all driven by a simple remote, a keyboard or a game controller — and a mouse, for
 the apps that want one.
 
 It is made for people who care about picture and sound: films play at their **native frame
 rate** (23.976 Hz stays 23.976 Hz), **HDR10** goes straight to the TV, and **lossless audio**
-(Dolby TrueHD and DTS-HD, Atmos included) reaches your receiver or soundbar untouched. An optional
-experimental kernel from [CachyOS](https://cachyos.org) adds 4K 120 Hz HDR with variable refresh
-rate (VRR) on AMD graphics with an HDMI 2.1 port.
+(Dolby TrueHD and DTS-HD, Atmos included) reaches your receiver or soundbar untouched.
+
+**New, and highly experimental: Dolby Vision.** Built on the work of
+[LibreELEC × CB1](https://github.com/CroqueMr/libreelec-CB1), an optional kernel and Kodi bring
+**Dolby Vision to a PC**: Jellyfin, Plex and Kodi send it to a Dolby Vision TV, which does the
+Dolby Vision processing as with a licensed player — including **profile 7 with its full
+enhancement layer (FEL)** from UHD Blu-ray remuxes — and HDR10+ films can play as Dolby Vision
+too. TVs without Dolby Vision get it converted to **HDR10+** or **HDR10**, chosen automatically
+from what the TV declares. Off by default; so far tested on an Intel N100 with an LG OLED. Not
+certified by Dolby.
+
+Another optional experimental kernel, from [CachyOS](https://cachyos.org), adds 4K 120 Hz HDR
+with variable refresh rate (VRR) on AMD graphics with an HDMI 2.1 port.
 
 One ISO does both: try Act I **live** from a USB stick, without touching your disk, or
 **install** it.
@@ -59,7 +69,8 @@ One ISO does both: try Act I **live** from a USB stick, without touching your di
 
 | | What you get |
 | :--- | :--- |
-| **Films** | Jellyfin and Plex in Kodi, with the TV switched to each film's frame rate and resolution, HDR10 passed through, 10-bit colour, audio and subtitle languages chosen for you. |
+| **Films** | Jellyfin and Plex in Kodi, and Kodi itself, with the TV switched to each film's frame rate and resolution, HDR10 passed through, 10-bit colour, audio and subtitle languages chosen for you. |
+| **Dolby Vision** *(highly experimental)* | An optional kernel and Kodi from [LibreELEC × CB1](https://github.com/CroqueMr/libreelec-CB1), turned on in Settings → Device Settings → Experimental Features, for Jellyfin, Plex and Kodi alike. On a Dolby Vision TV the TV does the Dolby Vision processing, as with a licensed player: profiles 5, 7 (with the full enhancement layer of UHD Blu-ray remuxes), 8.1 and 8.4, smooth up to 4K 60 Hz even on an Intel N100, and HDR10+ films play as Dolby Vision too. On other TVs Dolby Vision is converted to HDR10+ (scene by scene, the TV maps it) or to HDR10 mapped to the TV's peak brightness. Act I picks all this from what the TV declares, or you set it in Dolby Vision Settings. Tested so far on an Intel N100 with an LG OLED; not certified by Dolby. |
 | **Sound** | Dolby Digital Plus, TrueHD and DTS-HD sent as they are to your receiver or soundbar (bitstream). Channels and formats are read from what your TV or receiver declares. The system volume can stay at 100% so the amplifier is in charge — or, on recent LG TVs, the volume keys can drive the TV's own volume. |
 | **Games** | Moonlight streaming from your gaming PC up to 4K 120 Hz with HDR on HDMI 2.1, VRR with the experimental kernel, Bluetooth controllers with motion controls. |
 | **Apps** | YouTube in its TV interface, and any app from Flathub, shown full screen. |
@@ -78,6 +89,9 @@ One ISO does both: try Act I **live** from a USB stick, without touching your di
   inside Hyprland: when you open one, the menu steps aside and the player drives the display
   directly. With nothing in between, even a low-power PC plays 4K HDR smoothly, with hardware
   video decoding.
+- **Dolby Vision from LibreELEC × CB1.** Act I builds CB1's kernel patches and its Kodi for Arch
+  (`pkg/linux-act1-dv`, `pkg/kodi-act1-dv`); they install next to the standard kernel and Kodi
+  and are used only while the experimental switch is on.
 - **Tested at length** on an Intel N100 mini PC and on an AMD Ryzen 7 8745H mini PC (Radeon
   780M), with LG and Samsung TVs.
 
