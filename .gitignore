@@ -6,3 +6,8 @@ pkg/*/src/
 pkg/*/*.tar.gz
 pkg/*/*.tar.zst
 __pycache__/
+# extras/: recipes the user builds on a box (e.g. extras/makemkv)
+extras/*/src/
+extras/*/pkg/
+extras/*/*.tar.gz
+extras/*/*.pkg.tar.*

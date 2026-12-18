@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="resource.uisounds.act1" version="1.0.0" name="Act I UI Sounds" provider-name="Act I">
+  <requires>
+    <import addon="kodi.resource" version="1.0.0"/>
+  </requires>
+  <extension point="kodi.resource.uisounds"/>
+  <extension point="kodi.addon.metadata">
+    <summary lang="en">Act I interface sounds</summary>
+    <description lang="en">The sounds of the Act I menu in Jellyfin and Plex: a soft low tock when the cursor moves (and on Back), one soft note on select. Made by tools/act1-ui-sounds.</description>
+    <license>GPL-2.0-only</license>
+    <platform>all</platform>
+  </extension>
+</addon>

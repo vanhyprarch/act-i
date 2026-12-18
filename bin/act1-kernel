@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Act I — Settings → Device Settings → Experimental Features: which Linux kernel starts.
+"""Act I — boot entries (systemd-boot): Act I's kernel and the rescue kernel.
 
-    act1-kernel status            JSON: running kernel, standard / experimental / DV versions,
-                                  which one starts next time
-    act1-kernel use experimental  start the experimental VRR kernel from the next boot on
-    act1-kernel use dv            start the experimental VRR and Dolby Vision kernel
-    act1-kernel use standard      back to the standard Arch kernel
+    act1-kernel status   JSON: running kernel, whether it is the rescue kernel, the versions
+    act1-kernel setup [--no-variables]
+                         make Act I's kernel the default entry and Arch's kernel the rescue
+                         entry; remove the entry of the old experimental CachyOS kernel.
+                         Idempotent: run by the installer (--no-variables: in its chroot, the
+                         firmware's EFI variables are not touched) and the 2026.12-beta migration.
 
-Two experimental kernels, at most one in use (the choice is the `default` line of
-systemd-boot's loader.conf, so they exclude each other):
-- experimental: CachyOS's linux-cachyos-rc (a release candidate of the next Linux
-  version, e.g. 7.4-rc4 for HDMI VRR/ALLM on AMD), installed as a plain package next to
-  Arch's `linux` (no CachyOS repositories); entry act1-experimental.conf.
-- dv: Act I's linux-act1-dv (the kernel of LibreELEC x CB1, Linux 7.4-rc4 with CB1's
-  Dolby Vision display patches; pkg/linux-act1-dv); entry act1-dv.conf. With it Jellyfin,
-  Plex and Kodi run on CB1's Kodi (kodi-act1-dv, /opt/kodi-act1-dv).
-Each entry is a copy of the standard entry with the other kernel and initramfs. The
-standard entry always stays in the boot menu (3 s at power on) as a fallback.
+Since 2026.12-beta Act I has one kernel: linux-act1-dv, LibreELEC x CB1's (pkg/linux-act1-dv:
+Dolby Vision, HDR10+, HDMI VRR), entry act1-dv.conf, the default. Arch's `linux` stays
+installed as a rescue kernel, nothing more (no Dolby Vision; the Home says so when it runs):
+its entry (act1.conf on Act I installs) is retitled "Act I rescue (standard Linux kernel)".
+The boot menu is hidden (hold Space at power on) and lists Act I, the rescue entry and, after
+an update, "Act I (previous version: …)" (bin/act1-update), in that order (sort keys).
+There is no automatic fallback (the user's decision, 2026-12-18): the ISO's "Try Act I" tests
+a PC before installing, and an update can always be undone from the boot menu.
 Needs root for /boot: re-runs itself with sudo.
 """
 import glob, json, os, re, subprocess, sys
@@ -24,15 +23,10 @@ import glob, json, os, re, subprocess, sys
 BOOT = "/boot"
 LOADER = f"{BOOT}/loader/loader.conf"
 ENTRIES = f"{BOOT}/loader/entries"
-# choice -> (package, entry, kernel, initramfs, title prefix, marker in `uname -r`)
-KERNELS = {
-    "experimental": ("linux-cachyos-rc", "act1-experimental.conf",
-                     "/vmlinuz-linux-cachyos-rc", "/initramfs-linux-cachyos-rc.img",
-                     "Act I (experimental VRR kernel", "cachyos"),
-    "dv": ("linux-act1-dv", "act1-dv.conf",
-           "/vmlinuz-linux-act1-dv", "/initramfs-linux-act1-dv.img",
-           "Act I (experimental VRR and Dolby Vision kernel", "act1-dv"),
-}
+MAIN = ("linux-act1-dv", "act1-dv.conf", "/vmlinuz-linux-act1-dv", "/initramfs-linux-act1-dv.img")
+MAIN_MARK = "act1-dv"                      # in `uname -r` of Act I's kernel
+RESCUE_TITLE = "Act I rescue (standard Linux kernel)"
+OLD_ENTRIES = ["act1-experimental.conf"]   # the CachyOS kernel, until 2026.12-alpha3
 
 
 def pkg_version(name):
@@ -41,7 +35,7 @@ def pkg_version(name):
 
 
 def pretty(version):
-    """7.3.6.arch1-1 -> Linux 7.3.6 ; 7.4.rc4-1 (CachyOS) / 7.4rc4-2 (Act I) -> Linux 7.4-rc4"""
+    """7.3.6.arch1-1 -> Linux 7.3.6 ; 7.4rc4-3 (Act I) -> Linux 7.4-rc4"""
     if not version:
         return ""
     v = version.split("-")[0]
@@ -59,29 +53,25 @@ def read_entry(path):
     return lines
 
 
-def standard_entry():
+def write(path, text):
+    tmp = path + ".act1tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def rescue_entry():
     """The entry booting Arch's /vmlinuz-linux (act1.conf on Act I installs)."""
-    ours = tuple(k[1].rsplit(".", 1)[0] for k in KERNELS.values())
     for path in sorted(glob.glob(f"{ENTRIES}/*.conf")):
-        if os.path.basename(path).startswith(ours):
+        name = os.path.basename(path)
+        if name == MAIN[1] or name.startswith("act1-prev") or name in OLD_ENTRIES:
             continue
         if ("linux", "/vmlinuz-linux") in read_entry(path):
             return path
     return None
 
 
-def loader_default():
-    try:
-        for line in open(LOADER):
-            m = re.match(r"\s*default\s+(\S+)", line)
-            if m:
-                return m.group(1)
-    except OSError:
-        pass
-    return ""
-
-
-def set_loader_default(entry_id):
+def set_loader_default(entry_id, variables=True):
     try:
         lines = open(LOADER).read().splitlines()
     except OSError:
@@ -90,75 +80,57 @@ def set_loader_default(entry_id):
     lines.insert(0, f"default {entry_id}")
     write(LOADER, "\n".join(lines) + "\n")
     # An EFI variable set by `bootctl set-default` would override loader.conf.
-    subprocess.run(["bootctl", "set-default", ""], capture_output=True)
+    if variables:
+        subprocess.run(["bootctl", "set-default", ""], capture_output=True)
 
 
-def write(path, text):
-    tmp = path + ".act1tmp"
-    with open(tmp, "w") as f:
-        f.write(text)
-    os.replace(tmp, path)
-
-
-def make_entry(std, which):
-    pkg, entry, kernel, initrd, title, _ = KERNELS[which]
-    out = [f"title   {title}: {pretty(pkg_version(pkg))})"]
-    for key, value in read_entry(std):
+def setup(variables=True):
+    rescue = rescue_entry()
+    if not rescue:
+        sys.exit("the entry of Arch's kernel (linux /vmlinuz-linux) was not found")
+    if not (pkg_version(MAIN[0]) and os.path.exists(BOOT + MAIN[2])):
+        sys.exit(f"Act I's kernel ({MAIN[0]}) is not installed")
+    std = read_entry(rescue)
+    # Act I's kernel: a copy of the rescue entry with the other kernel and initramfs
+    out = ["title   Act I", "sort-key act1-1"]
+    for key, value in std:
         if key == "linux":
-            out.append(f"linux   {kernel}")
+            out.append(f"linux   {MAIN[2]}")
         elif key == "initrd" and re.match(r"/initramfs-linux(-fallback)?\.img$", value):
-            out.append(f"initrd  {initrd}")
+            out.append(f"initrd  {MAIN[3]}")
         elif key in ("initrd", "options"):
             out.append(f"{key:<7} {value}")       # microcode images, kernel command line
-    write(f"{ENTRIES}/{entry}", "\n".join(out) + "\n")
-
-
-def installed(which):
-    pkg, _, kernel, _, _, _ = KERNELS[which]
-    return pretty(pkg_version(pkg)) if pkg_version(pkg) and os.path.exists(BOOT + kernel) else ""
+    write(f"{ENTRIES}/{MAIN[1]}", "\n".join(out) + "\n")
+    # the rescue entry: same kernel and options, new title, listed after Act I
+    out = [f"title   {RESCUE_TITLE}", "sort-key act1-2"]
+    out += [f"{k:<7} {v}" for k, v in std if k not in ("title", "sort-key")]
+    write(rescue, "\n".join(out) + "\n")
+    for name in OLD_ENTRIES:
+        if os.path.exists(f"{ENTRIES}/{name}"):
+            os.remove(f"{ENTRIES}/{name}")
+            print(f"removed {name}")
+    set_loader_default(MAIN[1], variables)
+    print(f"default: {MAIN[1]} ({pretty(pkg_version(MAIN[0]))}); rescue: {os.path.basename(rescue)}")
 
 
 def status():
-    std = standard_entry()
-    default = loader_default()
     running = os.uname().release
-    nxt = "standard"
-    for which, k in KERNELS.items():
-        if default == k[1] or default.startswith(k[1].rsplit(".", 1)[0] + "."):
-            nxt = which
     return {
         "running": running,
-        "running_experimental": KERNELS["experimental"][5] in running,
-        "running_dv": KERNELS["dv"][5] in running,
-        "standard": pretty(pkg_version("linux")),
-        "experimental": installed("experimental"),
-        "dv": installed("dv"),
-        "next": nxt,
-        "standard_entry": os.path.basename(std) if std else "",
+        "rescue": MAIN_MARK not in running,
+        "main": pretty(pkg_version(MAIN[0])),
+        "rescue_version": pretty(pkg_version("linux")),
     }
 
 
-def use(which):
-    std = standard_entry()
-    if not std:
-        sys.exit("standard boot entry (linux /vmlinuz-linux) not found")
-    if which in KERNELS:
-        if not installed(which):
-            sys.exit(f"the {which} kernel ({KERNELS[which][0]}) is not installed")
-        make_entry(std, which)
-        set_loader_default(KERNELS[which][1])
-    else:
-        set_loader_default(os.path.basename(std))
-    print(f"next start: {which} kernel")
-
-
 def main(argv):
+    if argv[1:] in ([], ["status"]):          # no root needed
+        print(json.dumps(status()))
+        return
     if os.geteuid() != 0:
         os.execvp("sudo", ["sudo", "-n", os.path.realpath(argv[0])] + argv[1:])
-    if argv[1:] in ([], ["status"]):
-        print(json.dumps(status()))
-    elif len(argv) == 3 and argv[1] == "use" and argv[2] in ("experimental", "dv", "standard"):
-        use(argv[2])
+    if argv[1:] in (["setup"], ["setup", "--no-variables"]):
+        setup(variables=len(argv) == 2)
     else:
         sys.exit(__doc__)
 

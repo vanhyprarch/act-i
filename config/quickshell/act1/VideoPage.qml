@@ -157,6 +157,7 @@ FocusScope {
     Component.onCompleted: if (visible) { restoring = true; refresh(); }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (busy) {
             if (pending && (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space)) keepProc.running = true;

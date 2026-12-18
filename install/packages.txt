@@ -18,9 +18,7 @@ hyprland
 inetutils
 inter-font
 jq
-kodi-addon-inputstream-adaptive
 kodi-eventclients
-kodi-gles
 libva-utils
 linux
 linux-firmware
@@ -59,12 +57,15 @@ plymouth
 python-pillow
 librsvg
 python-gobject
+# Blu-ray discs in the Kodi app: udisks2 mounts the disc for Kodi, Java runs the disc menus
+# (BD-J: the full Java, not -headless, whose libawt_xawt the menus need). No decryption
+# software: see extras/makemkv (built by the user; base-devel above).
+jre21-openjdk
+udisks2
 # Control TV Volume with Volume Keys: Act I's build of pkg/python-bscpylgtv (~/act1-build/pkgs)
 python-bscpylgtv
-# Experimental Kernel (Settings → Device Settings): CachyOS, x86-64-v3 CPUs only
-linux-cachyos-rc
-# Experimental VRR and Dolby Vision Support Kernel (Settings → Device Settings → Experimental
-# Features): LibreELEC x CB1's kernel and Kodi, built by Act I (pkg/linux-act1-dv,
-# pkg/kodi-act1-dv). Installed everywhere, used only while that switch is on.
+# Act I's kernel and Kodi (since 2026.12-beta the only ones): LibreELEC x CB1's, built by Act I
+# (pkg/linux-act1-dv, pkg/kodi-act1-dv): Dolby Vision, HDR10+, HDMI VRR; Kodi for Jellyfin, Plex
+# and Kodi. Arch's `linux` above stays as the rescue kernel.
 linux-act1-dv
 kodi-act1-dv

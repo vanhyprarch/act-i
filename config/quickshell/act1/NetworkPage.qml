@@ -157,6 +157,7 @@ FocusScope {
     onVisibleChanged: if (visible) { mode = "list"; cursor = 0; message = ""; editing = ""; loadDevices(); }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (mode === "wifi") {
             if (wifi.handleKey(event)) event.accepted = true;

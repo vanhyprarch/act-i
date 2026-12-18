@@ -1,0 +1,15 @@
+# Act I — NVIDIA display driver before the menu (tty1 session) and Kodi (bin/act1-nvidia-kms).
+# Installed by install/act1-setup: /usr/local/lib/act1/act1-nvidia-kms (a copy).
+[Unit]
+Description=Act I: load the NVIDIA display driver before the menu
+After=systemd-udevd.service systemd-modules-load.service
+Before=getty@tty1.service plymouth-quit.service plymouth-quit-wait.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/act1/act1-nvidia-kms
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

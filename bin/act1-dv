@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Act I — Dolby Vision Settings (Settings → Device Settings → Experimental Features, under
-"Experimental VRR and Dolby Vision Support Kernel"): how CB1's Kodi plays Dolby Vision and
-HDR10+ and what it knows about the TV. One set for Jellyfin, Plex and Kodi on CB1's Kodi
-(the DV kernel); bin/act1-session writes it into the app's guisettings.xml before each
+"""Act I — Dolby Vision Settings (Settings → Multimedia Servers → Dolby Vision Settings): how
+CB1's Kodi plays Dolby Vision and HDR10+ and what it knows about the TV. One set for
+Jellyfin, Plex and Kodi; bin/act1-session writes it into the app's guisettings.xml before each
 start, so the menu wins over changes made in Kodi (the playback menu's choices for one
 film stay free). Stored in ~/.config/act1/settings.conf (DV_*).
 
@@ -38,7 +37,9 @@ Switching to manual starts from what Automatic chose for the TV connected then, 
 can be changed without the others moving.
 
 The TV figures go to both of CB1's groups: HDR10 rendering (expertpeak / expertblack /
-expertgamut) and the TV profile (tvpeak / tvpanel / tvgamut).
+expertgamut) and the TV profile (tvpeak / tvpanel / tvgamut). CB1's "Display target"
+(dvbridge.displaytarget*, since R2.2.0, set only from CB1 Studio) would override the HDR10
+rendering group once its peak is set: it is kept off (peak 0), so these figures stay in charge.
 """
 import json, os, subprocess, sys
 
@@ -179,6 +180,9 @@ def kodi(v, e):
         "dvbridge.tvpanel": TV_PANEL[v["panel"]],
         "dvbridge.expertgamut": GAMUT[v["gamut"]],
         "dvbridge.tvgamut": GAMUT[v["gamut"]],
+        # off: CB1 Studio's Display target would replace expertpeak/black/gamut (CB1 R2.2.0;
+        # older CB1 builds ignore the unknown id)
+        "dvbridge.displaytargetpeak": 0,
     }
     return "\n".join(f"{k}={val}" for k, val in out.items())
 

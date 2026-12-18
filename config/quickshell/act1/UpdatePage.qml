@@ -104,6 +104,7 @@ FocusScope {
     onVisibleChanged: if (visible) { cursor = 0; confirm = false; message = ""; statusProc.running = true; }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         if (event.key === Qt.Key_Up) { cursor = Math.max(0, cursor - 1); confirm = false; }
         else if (event.key === Qt.Key_Down) { cursor = Math.min(rows.length - 1, cursor + 1); confirm = false; }
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) activate(selectedRow);

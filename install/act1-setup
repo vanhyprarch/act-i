@@ -21,7 +21,8 @@ chmod 440 "/etc/sudoers.d/10-act1-$A_USER"
 install -Dm644 "$H/act1/config/udev/"*.rules -t /etc/udev/rules.d/
 install -Dm644 "$H/act1/config/limits/90-act1-priority.conf" -t /etc/security/limits.d/
 install -Dm644 "$H/act1/config/sysctl/90-act1-console.conf" -t /etc/sysctl.d/
-install -Dm644 "$H/act1/config/modules-load/act1-uinput.conf" -t /etc/modules-load.d/
+install -Dm644 "$H/act1/config/modules-load/act1-uinput.conf" "$H/act1/config/modules-load/act1-sg.conf" \
+    -t /etc/modules-load.d/
 # Menu → System Time / Keyboard: the local user may set the time zone and the
 # keyboard layout (polkit, no password)
 install -Dm644 "$H/act1/config/polkit/50-act1-timezone.rules" "$H/act1/config/polkit/50-act1-keyboard.rules" \
@@ -29,6 +30,11 @@ install -Dm644 "$H/act1/config/polkit/50-act1-timezone.rules" "$H/act1/config/po
 # HDMI HBR watcher (TrueHD / DTS-HD on Intel; exits by itself on other GPUs).
 install -Dm755 "$H/act1/bin/act1-hdmi-hbr" -t /usr/local/lib/act1/
 install -Dm644 "$H/act1/config/systemd/system/act1-hdmi-hbr.service" -t /etc/systemd/system/
+# NVIDIA (experimental, install/packages-nvidia.txt): CB1's module options and nvidia-drm loaded
+# before the menu; both do nothing without a supported NVIDIA GPU or on the rescue kernel.
+install -Dm644 "$H/act1/config/modprobe/act1-nvidia.conf" -t /etc/modprobe.d/
+install -Dm755 "$H/act1/bin/act1-nvidia-kms" -t /usr/local/lib/act1/
+install -Dm644 "$H/act1/config/systemd/system/act1-nvidia-kms.service" -t /etc/systemd/system/
 # Settings → Device Settings → Bluetooth → Bluetooth Power Saving (on by default: no
 # /etc/act1/bluetooth.conf); the service re-applies "off" whenever an adapter comes on.
 install -Dm755 "$H/act1/bin/act1-bt-power" -t /usr/local/lib/act1/
@@ -42,7 +48,7 @@ install -Dm644 "$H/act1/config/systemd/system/act1-webapps-update."{service,time
 # SSH server: off by default (Settings → Device Settings → Network → SSH Server)
 systemctl enable NetworkManager.service bluetooth.service \
     systemd-timesyncd.service fstrim.timer act1-hdmi-hbr.service act1-bt-power.service \
-    act1-webapps-update.timer >/dev/null 2>&1
+    act1-nvidia-kms.service act1-webapps-update.timer >/dev/null 2>&1
 systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service >/dev/null 2>&1
 flatpak remote-add --system --if-not-exists flathub "$H/act1/install/flathub.flatpakrepo" || true
 

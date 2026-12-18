@@ -12,24 +12,19 @@ tty1 autologin ─▶ ~/.bash_profile ─▶ bin/act1-session (loop)
        ┌───────────────────────────────┼───────────────────────────────┐
        ▼                               ▼                               ▼
   Menu: Hyprland + Quickshell     Kodi on bare KMS (GBM)        Moonlight on bare KMS
-  (home / Settings)               kodi-gles, ALSA passthrough   EGLFS UI + DRM renderer
+  (home / Settings)               CB1's Kodi 22, ALSA passthr.  EGLFS UI + DRM renderer
        │  act1-ctl kodi [jellyfin|plex]|moonlight ─▶ Hyprland exits ─▶ app runs ─▶ back to the menu
 ```
 
-**Kodi apps.** One `kodi-gles`, one data folder per menu entry (`KODI_DATA`, see
+**Kodi apps.** One Kodi — LibreELEC × CB1's Kodi 22 (`/opt/kodi-act1-dv`, package `kodi-act1-dv`) — one data folder per menu entry (`KODI_DATA`, see
 `kodi_app` in `bin/act1-session`): Jellyfin = `~/.kodi-jellyfin`, Plex = `~/.kodi-plex`, Kodi as it
 is (its own Estuary, sources and add-ons; Playback / Audio / Subtitles of Multimedia Servers apply) = `~/.kodi-kodi`. An app
 entry (`ACT1_KODI_LAUNCH`, e.g. `script.plexmod`) runs with `skin.act1` — Estuary with
 a black home screen (`tools/kodi-act1-skin`), no splash — and `service.act1` opens the
 app at start and quits Kodi when the user leaves it.
-Dolby Vision (Experimental Features, LibreELEC × CB1): **Plex DV** = CB1's Kodi 22 (`/opt/kodi-act1-dv`, package
-`kodi-act1-dv`) with `~/.kodi-plex-dv` (first created as a copy of `~/.kodi-plex`) and `skin.act1` built on
-CB1's Estuary; **Jellyfin DV** likewise with `~/.kodi-jellyfin-dv` (copy of `~/.kodi-jellyfin` without the
-artwork cache) and `skin.act1.jellyfin`, **Kodi DV** with `~/.kodi-kodi-dv` (no copy: set up on its own).
-While the VRR and Dolby Vision kernel runs (by `uname -r`), the Jellyfin, Plex and Kodi tiles open these
-instead, under the same names; Reset also erases the `-dv` folder. The sign-in moves between a variant and
-its normal app when one has none (`tools/kodi-signin-copy`; add-on folders are not shared: Kodi 22 writes
-add-on settings in a version Kodi 21 refuses); CB1's Kodi quits on SIGTERM (act1-session).
+Act I's skins are built on CB1's Estuary; CB1's Kodi quits on SIGTERM (act1-session). Before
+2026.12-beta Act I also had Arch's Kodi 21 (`kodi-gles`) and "-dv" folders for CB1's Kodi while the Dolby
+Vision kernel ran; the beta's migration (`install/migrations/2026.12-beta.sh`) kept one folder per app.
 
 Kodi and Moonlight each own the display (DRM master) while they run; there is no
 compositor in between (zero-copy, HDR metadata set directly, no explicit-sync issues).
@@ -45,8 +40,8 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 |---|---|
 | `bin/act1-session` | session loop: menu ⇄ Kodi ⇄ Moonlight; display/audio handover, Kodi shutdown watchdog, logs |
 | `bin/act1-ctl` | called by the menu: `kodi [jellyfin\|plex]`, `moonlight`, `shell`, `poweroff`, `reboot` |
-| `bin/act1-gaming` | Moonlight tile: hands the display to act1-session (Moonlight on KMS) |
-| `bin/act1-moonlight` | Moonlight launcher on KMS (UI scale, VRR, audio channels, logs) |
+| `bin/act1-gaming` | Moonlight tile: hands the display to act1-session (Moonlight on KMS); on NVIDIA Moonlight stays a fullscreen window inside Hyprland |
+| `bin/act1-moonlight` | Moonlight launcher: `--kms` (Intel / AMD: DRM renderer, UI scale, VRR) or `--hyprland` (NVIDIA: Vulkan renderer in a fullscreen Hyprland window, automatic HDR switch while it runs); audio channels, logs |
 | `bin/act1-video` | Settings → Device Settings → Video: modes and formats of the TV, try-and-revert changes, profile before each start (`session menu\|media`) |
 | `bin/act1-edid` | (root) the TV's own EDID (from the cable while overridden), install an EDID profile (`auto`/`y420`/`rgb10`/`rgb8`/`off`), bits per colour now |
 | `bin/act1-keymap`, `act1-keymap-sync` | follow the system keyboard (localectl) in Hyprland and Kodi |
@@ -60,11 +55,14 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `~/.config/act1/settings.conf` | settings chosen in the menu (not in git), e.g. `AUDIO_CHANNELS`, `MEDIA_*` |
 | `config/act1/act1.conf` | Act I settings (`MOONLIGHT_UI_SCALE`, `MOONLIGHT_VRR`) |
 | `config/hypr/hyprland.lua` | Hyprland (menu host) |
-| `config/quickshell/act1/` | menu: Home = Apple TV-style grid of app tiles (Jellyfin, Plex, YouTube, Moonlight, added apps, Add App; 5 columns, logos in `logos/`, + settings / power), Settings → Apps (reorder / hide pre-installed / remove / update added apps, App Optional HDR), Device Settings (Bluetooth controllers, Video, Audio output, Network, System Time, Experimental Kernel), Multimedia Servers |
+| `config/quickshell/act1/` | menu: Home = Apple TV-style grid of app tiles (Jellyfin, Plex, YouTube, Moonlight, added apps, Add App; 5 columns, logos in `logos/`, + settings / power), Settings → Apps (reorder / hide pre-installed / remove / update added apps, App Optional HDR), Device Settings (Bluetooth controllers, Video, Audio output, Network, System Time), Multimedia Servers (with Dolby Vision Settings) |
 | `config/systemd/user/` | bt agent, keymap watcher, TV volume keys |
 | `config/systemd/system/act1-hdmi-hbr.service` | root service running a copy of `bin/act1-hdmi-hbr` from `/usr/local/lib/act1/` |
 | `config/systemd/system/act1-bt-power.service` | root service running a copy of `bin/act1-bt-power watch` from `/usr/local/lib/act1/` |
 | `config/udev/` | controller hidraw/IMU access (gyro), uinput for act1-pad |
+| `config/modules-load/` | modules loaded at boot (installed by `install/act1-setup`): `uinput` (act1-pad), `sg` (`/dev/sgX` for optical drives, used by a decryption program the user installs, see `extras/makemkv`) |
+| `config/modprobe/act1-nvidia.conf`, `bin/act1-nvidia-kms`, `config/systemd/system/act1-nvidia-kms.service` | NVIDIA (experimental, Turing and newer): LibreELEC × CB1's module options (12-bit HDMI, KMS) and `nvidia-drm` loaded before the menu and Kodi (as CB1's nvidia-kms.service); installed by `install/act1-setup`, inert without such a GPU; on the rescue kernel it loads Arch's `nvidia-open` modules (no CB1 patches) |
+| `extras/makemkv/` | optional, not part of Act I: recipe the user runs on a box (`makepkg -si`, explicit EULA acceptance) to build MakeMKV (commercial) from its official sources, without GUI; Kodi's libbluray then uses its `libmmbd` for encrypted Blu-ray discs (libaacs must not be installed) |
 | `config/wireplumber/` | prefer HDMI audio over the internal USB jack |
 | `config/limits/` | thread priority for group `audio` (Moonlight, PipeWire) |
 | `config/pacman/README.md` | pinned packages and how to update them |
@@ -88,10 +86,10 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `bin/act1-tv-volume` | Settings → Audio → Control TV Volume with Volume Keys: service (`act1-tv-volume.service`) sending the volume / mute keys of any keyboard or remote to an LG webOS TV over the network (`pkg/python-bscpylgtv`); TV address + pairing from the menu, pairing keys in `~/.config/act1/lgtv-keys.json` |
 | `bin/act1-hdmi-hbr` | keeps Intel HDMI audio in HBR mode while TrueHD / DTS-HD plays (i915 drops it on the HDR modeset after audio start) |
 | `bin/act1-time` | Settings → System Time: time zones by region, current zone / NTP state, set the zone (timedated) |
-| `bin/act1-kernel` | Settings → Experimental Features: boot entries for the experimental VRR kernel (CachyOS `linux-cachyos-rc`) and the experimental VRR and Dolby Vision kernel (`linux-act1-dv`, LibreELEC × CB1), each a copy of the standard entry, and which kernel starts next (loader.conf `default`: one at a time) |
+| `bin/act1-kernel` | boot entries: Act I's kernel (`linux-act1-dv`, LibreELEC × CB1; `act1-dv.conf`, the default) and Arch's `linux` as the rescue entry ("Act I rescue (standard Linux kernel)"); `setup` (installer, 2026.12-beta migration), `status` (the Home shows a notice while the rescue kernel runs). Hidden boot menu: hold Space at power on |
 | `bin/act1-youtube` | YouTube tile: VacuumTube (Flathub `rocks.shy.VacuumTube`, YouTube's TV interface) fullscreen in the menu's Hyprland; sets a few of its settings at every start |
 | `bin/act1-setting` | get / set one menu setting in `~/.config/act1/settings.conf` |
-| `bin/act1-dv` | Settings → Experimental Features → Dolby Vision Settings (`DvSettingsPage.qml`, DV kernel only): CB1's playback circuits (Automatic by the TV's EDID: Dolby Vision / HDR10+ / HDR10, or Manual) and the TV's figures; act1-session writes them as `dvbridge.*` into the DV apps' guisettings.xml before each start. TV capabilities: `tools/act1-edid.py caps` |
+| `bin/act1-dv` | Settings → Multimedia Servers → Dolby Vision Settings (`DvSettingsPage.qml`): CB1's playback circuits (Automatic by the TV's EDID: Dolby Vision / HDR10+ / HDR10, or Manual) and the TV's figures; act1-session writes them as `dvbridge.*` into the apps' guisettings.xml before each start. TV capabilities: `tools/act1-edid.py caps` |
 | `bin/act1-content-type` | HDMI content type sent to the TV: Cinema for Jellyfin / Plex (set before each Kodi start) and for web apps (window rule in `hyprland.lua`), Game for Moonlight (its own), Graphics for everything else |
 | `bin/act1-webapps` | web apps (Settings → Apps → Web Apps): streaming services in Google Chrome, kiosk; Chrome installed into Act I's own Flatpak installation (`config/flatpak/act1-webapps.conf`, `/var/lib/act1/flatpak`) only while a web app is on, a profile per web app in `~/.local/share/act1/webapps/<id>` (erased when turned off), daily update by `act1-webapps-update.timer` |
 | `bin/act1-apps` | apps: home grid (pre-installed shown/hidden + apps added from Flathub, tile colours from the icon), Flathub suggestions/search, install / remove / update (system-wide), launch fullscreen |
@@ -99,19 +97,23 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 | `bin/act1-network` | Settings → Network: interfaces, SSH server on/off (`ssh status|on|off`), Wi-Fi (networks, join with password on stdin through NetworkManager's D-Bus, forget, on/off) and IPv4 (DHCP / manual) through NetworkManager; restores the previous settings if the gateway doesn't answer after a change |
 | `bin/act1-hdr-auto` | on/off Hyprland's automatic HDR switch (off by default; on only while an app whose Settings → App HDR switch is on runs; repairs a colour space stuck at BT2020) |
 | `bin/act1-media` | Settings → Multimedia Servers (frame rate/resolution matching, delay, passthrough, streaming quality, direct play HEVC/AV1, GPU decoders via VA-API), applied at every Kodi start to Kodi and JellyCon/PlexMod |
-| `bin/act1-hw` | hardware detection (GPU driver/vendor, TV connector, 4K, Kodi HDMI audio device) |
+| `bin/act1-hw` | hardware detection (GPU driver/vendor, TV connector, 4K, Kodi HDMI audio device, `NVIDIA`: none / turing / old, from the PCI bus) |
+| `install/packages-nvidia.txt` | the NVIDIA set (nvidia-open-act1-dv, egl-gbm-act1, libva-nvidia-driver-act1, Arch's nvidia-utils held at CB1's 620.73.04, Arch's nvidia-open of the same version for the rescue kernel): installed by the installer and by `act1-update` (release manifest `install_nvidia`) only when `act1-hw NVIDIA` = turing |
 | `install/act1-install` | installer: wipes a disk (2 GiB EFI + btrfs root: subvolumes `@` = / with /home, `@log`, `@pkg`; zstd), installs Arch + Act I from the offline repo |
 | `install/build-repo` | offline repository: `packages*.txt` + deps at the versions installed here |
 | `install/build-iso` | installer ISO (archiso releng + Act I + offline repo), Ventoy-friendly |
 | `bin/act1-update`, `tools/act1-release` | Settings → Update: check, install and roll back releases; make a release from this machine |
 | `website/` | the home page of vanhyprarch.it/acti (static; see `website/README.md`) |
 | `assets/readme/` | banner and screenshots of the README (WebP, 1600×900) |
+| `tools/act1-dv-settings-check` | at a CB1 update: compares two kodi-act1-dv builds' definitions of the `dvbridge.*` settings `bin/act1-dv` writes (and lists new ones); decisions in `pkg/kodi-act1-dv/README.md` |
 | `tools/act1-publish` | publishes this repository on GitHub as one summary commit per publication (branch `public`, without the private notes `docs/` and `CLAUDE.md`; privacy check first) |
 | `install/act1-initramfs-combine` | used by build-iso: one live initramfs with the modules of both kernels, so Ventoy's normal mode boots every entry |
+| `tools/act1-sources-tar` | for a release: the GPL source archive of the packages Act I builds itself (recipes from a commit, the exact source archives, MANIFEST, README; reproducible); `tools/act1-release --sources` attaches it (not downloaded by boxes) |
+| `pkg/nvidia-open-act1-dv`, `pkg/libva-nvidia-driver-act1`, `pkg/egl-gbm-act1` | NVIDIA PCs (Turing+, experimental), as CB1: patched open kernel modules for linux-act1-dv, CB1's VA-API driver, egl-gbm with CB1's patch (with Arch's `nvidia-utils` 620.73.04) |
 
 ## Installed outside the repo (for future packaging)
 
-- Packages: `kodi-gles kodi-addon-inputstream-adaptive kodi-eventclients hyprland quickshell
+- Packages: `kodi-act1-dv kodi-eventclients hyprland quickshell
   xdg-desktop-portal-hyprland moonlight-qt intel-media-driver vulkan-intel pipewire
   wireplumber pipewire-pulse pipewire-alsa alsa-utils sof-firmware bluez bluez-utils
   python-dbus rtkit foot grim wtype noto-fonts inter-font ttf-material-symbols-variable
@@ -120,6 +122,8 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 - `/usr/local/lib/act1/act1-hdmi-hbr` + `/etc/systemd/system/act1-hdmi-hbr.service` (enabled)
 - `/usr/local/lib/act1/act1-bt-power` + `/etc/systemd/system/act1-bt-power.service` (enabled); `/etc/act1/bluetooth.conf` only when Bluetooth Power Saving is off
 - `/etc/sysctl.d/90-act1-console.conf` (only critical kernel messages on the text console)
+- `/etc/modules-load.d/act1-uinput.conf`, `/etc/modules-load.d/act1-sg.conf`
+- `/etc/modprobe.d/act1-nvidia.conf`, `/usr/local/lib/act1/act1-nvidia-kms` + `/etc/systemd/system/act1-nvidia-kms.service` (enabled; does nothing without an NVIDIA GPU)
 - `/etc/polkit-1/rules.d/50-act1-{timezone,keyboard}.rules` (menu may set the time zone and the keyboard layout)
 - boot splash (`install/act1-boot-splash`): `/usr/share/plymouth/themes/act1`, `/etc/plymouth/plymouthd.conf`, `plymouth` hook in `/etc/mkinitcpio.conf`, `quiet splash …` in the boot entries, `timeout 0` in loader.conf, `plymouth-quit.service.d/act1.conf`, getty `--noissue --skip-login`, `~/.hushlogin`
 - `/etc/udev/rules.d/71-act1-game-controllers.rules`; `80-act1-bluetooth-off.rules` only when a Bluetooth interface was turned off in the menu (bin/act1-bt-iface)
@@ -139,12 +143,14 @@ each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit), so e.g. Intel o
 ```
 
 Copy the ISO to a Ventoy stick (normal or GRUB2 mode) or write it to a USB stick, and boot it (UEFI). Boot menu:
-**Try Act I** (default: Act I runs from the stick on the experimental CachyOS kernel,
-nothing is written to the disks, changes last until power off), **Try Act I (standard
-kernel)**, **Install Act I** (press Enter on the Act I screen and answer: keyboard, disk
+**Try Act I** (default: Act I runs from the stick on Act I's kernel, LibreELEC × CB1's, with the
+NVIDIA driver on a Turing-or-newer NVIDIA GPU: the test of a PC before installing; nothing is
+written to the disks, changes last until power off), **Try Act I (standard kernel)** (Arch's,
+the rescue kernel), **Install Act I** (press Enter on the Act I screen and answer: keyboard, disk
 (ERASED, picked by number), hostname, user, password, time zone). Everything comes from the stick, no network:
-packages at the exact versions tested on the reference T8 Plus (Act I's kodi-gles and
-python-bscpylgtv, the CachyOS kernel for Settings → Experimental Features, skipped on CPUs without x86-64-v3),
+packages at the exact versions tested on the reference T8 Plus (Act I's kernel, Kodi and NVIDIA
+set built on the build PC, python-bscpylgtv; Arch's nvidia-utils held at CB1's version; the
+NVIDIA set installed only on NVIDIA PCs),
 YouTube (Flatpak VacuumTube + runtimes), JellyCon and PlexMod (enabled before Kodi's first
 start). GPU/CPU-specific packages and kernel options are chosen automatically (AMD:
 `amdgpu.dcfeaturemask=0x402` for HDMI 2.1 on Linux 7.3). After the first boot: sign in to
@@ -179,10 +185,11 @@ A development machine is an Act I box with this repository as its `~/act1`:
 1. Install Act I from the latest ISO (Install Act I).
 2. Replace `~/act1` with a clone of the development repository (the public one, or the
    maintainer's full one) and log in to GitHub: `gh auth login`.
-3. Build Act I's own packages when needed: `pkg/kodi` (`kodi-gles`, about 30 min) and
-   `pkg/python-bscpylgtv` with `makepkg` (see the comment at the top of each `PKGBUILD`).
-   The CachyOS kernel and the Kodi add-on zips of each release are attached to its GitHub
-   release.
+3. Build Act I's own packages when needed: the kernel, Kodi and the NVIDIA set
+   (`pkg/linux-act1-dv`, `pkg/kodi-act1-dv`, `pkg/nvidia-open-act1-dv`, `pkg/egl-gbm-act1`,
+   `pkg/libva-nvidia-driver-act1`) in a devtools clean chroot (their READMEs; on the build PC,
+   then into `~/act1-build/extra`), `pkg/python-bscpylgtv` with `makepkg`. The Kodi add-on zips
+   of each release are attached to its GitHub release.
 4. `install/build-iso` builds a new ISO from the packages installed on this machine.
 
 ## Logs

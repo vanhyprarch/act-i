@@ -91,6 +91,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (typing) {
             if (osk.handleKey(event)) event.accepted = true;

@@ -76,13 +76,155 @@
 		     (path chosen by LibraryPane once the selection settles, loaded by Navigator) -->
 		<include content="Act1GridPage">
 			<param name="id">4000</param>
-			<param name="title">$INFO[Container(9000).ListItem.Label]</param>
+			<param name="title">$INFO[Container(9000).ListItem.Label]$VAR[Act1FilterTitle]</param>
 			<param name="count"> titles</param>
 			<param name="count1"> title</param>
-			<param name="visible">!String.IsEmpty(Container(9000).ListItem.Property(browse)) + String.IsEmpty(Window(Home).Property(act1.detail)) + String.IsEmpty(Window(Home).Property(act1.view))</param>
-			<param name="layouts">Act1PosterLayouts</param>
+			<param name="visible">$EXP[Act1LibraryShown]</param>
+			<param name="layouts">Act1LibraryLayouts</param>
 			<param name="onback">SetFocus(9000)</param>
+			<param name="onup">4380</param>
+			<param name="top">110</param>
+			<param name="height">906</param>
+			<param name="loading">false</param>
 		</include>
+
+		<!-- library view bar, above the title. Left: Posters / List (Skin.String act1.libview, kept for
+		     every library) and Refresh (reloads the list from the server, never a server scan:
+		     service.act1). Right: the filters (Window(Home).Property(act1.filter), back to All on
+		     another library). A horizontal grouplist chains its buttons left/right by itself
+		     (overriding the buttons' own onleft/onright) and ends at its own onleft/onright, so
+		     only buttons inside, and the two groups point at each other. -->
+		<control type="grouplist" id="4380">
+			<left>408</left>
+			<top>40</top>
+			<width>760</width>
+			<height>50</height>
+			<orientation>horizontal</orientation>
+			<itemgap>12</itemgap>
+			<onleft>9000</onleft>
+			<onright>4388</onright>
+			<visible>$EXP[Act1LibraryShown]</visible>
+			<include content="Act1BarButton">
+				<param name="id">4381</param>
+				<param name="label">Posters</param>
+				<param name="onclick">Skin.Reset(act1.libview)</param>
+				<param name="nofocus">$VAR[Act1ViewPostersBg]</param>
+			</include>
+			<include content="Act1BarButton">
+				<param name="id">4382</param>
+				<param name="label">List</param>
+				<param name="onclick">Skin.SetString(act1.libview,list)</param>
+				<param name="nofocus">$VAR[Act1ViewListBg]</param>
+			</include>
+			<include content="Act1BarButton">
+				<param name="id">4383</param>
+				<param name="label">Refresh</param>
+				<param name="onclick">SetProperty(act1.refresh.req,1,home)</param>
+			</include>
+		</control>
+		<control type="label">	<!-- the library loading, right of Refresh instead of over the first row -->
+			<left>812</left>
+			<top>40</top>
+			<width>300</width>
+			<height>50</height>
+			<aligny>center</aligny>
+			<font>font10</font>
+			<textcolor>80FFFFFF</textcolor>
+			<label>Loading…</label>
+			<visible>$EXP[Act1LibraryShown] + [String.IsEmpty(Window(Home).Property(act1.c.4000)) | Container(4000).IsUpdating]</visible>
+		</control>
+		<control type="grouplist" id="4388">
+			<left>1180</left>
+			<top>40</top>
+			<width>720</width>
+			<height>50</height>
+			<orientation>horizontal</orientation>
+			<align>right</align>
+			<itemgap>12</itemgap>
+			<onleft>4380</onleft>
+			<visible>$EXP[Act1LibraryShown]</visible>
+			<include content="Act1BarButton">
+				<param name="id">4384</param>
+				<param name="label">All</param>
+				<param name="onclick">ClearProperty(act1.filter,home)</param>
+				<param name="nofocus">$VAR[Act1FilterAllBg]</param>
+			</include>
+			<include content="Act1BarButton">
+				<param name="id">4385</param>
+				<param name="label">Unwatched</param>
+				<param name="onclick">SetProperty(act1.filter,unwatched,home)</param>
+				<param name="nofocus">$VAR[Act1FilterUnwatchedBg]</param>
+			</include>
+			<include content="Act1BarButton">
+				<param name="id">4386</param>
+				<param name="label">$VAR[Act1ProgressLabel]</param>
+				<param name="onclick">SetProperty(act1.filter,progress,home)</param>
+				<param name="nofocus">$VAR[Act1FilterProgressBg]</param>
+			</include>
+			<include content="Act1BarButton">
+				<param name="id">4387</param>
+				<param name="label">Recently Added</param>
+				<param name="onclick">SetProperty(act1.filter,recent,home)</param>
+				<param name="nofocus">$VAR[Act1FilterRecentBg]</param>
+			</include>
+		</control>
+
+		<!-- list view: the title under the cursor (right half of the library page) -->
+		<control type="group" id="4370">
+			<left>1220</left>
+			<top>174</top>
+			<width>680</width>
+			<visible>$EXP[Act1LibraryShown] + String.IsEqual(Skin.String(act1.libview),list) + Integer.IsGreater(Container(4000).NumItems,0)</visible>
+			<control type="image">
+				<width>280</width>
+				<height>420</height>
+				<aspectratio scalediffuse="false">scale</aspectratio>
+				<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$VAR[Act1InfoPoster]</texture>
+			</control>
+			<control type="textbox">
+				<left>304</left>
+				<width>376</width>
+				<height>120</height>
+				<font>font13</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<label>$VAR[Act1InfoTitle]</label>
+			</control>
+			<control type="label">
+				<left>304</left>
+				<top>128</top>
+				<width>376</width>
+				<height>40</height>
+				<font>font10</font>
+				<textcolor>B3FFFFFF</textcolor>
+				<label>$INFO[Container(4000).ListItem.Year]$INFO[Container(4000).ListItem.Duration(mins),  ·  , min]$INFO[Container(4000).ListItem.Mpaa,  ·  ]$INFO[Container(4000).ListItem.Rating,  ·  ,/10]</label>
+			</control>
+			<control type="textbox">
+				<left>304</left>
+				<top>172</top>
+				<width>376</width>
+				<height>120</height>
+				<font>font10</font>
+				<textcolor>80FFFFFF</textcolor>
+				<label>$INFO[Container(4000).ListItem.Genre]</label>
+			</control>
+			<control type="textbox">
+				<top>448</top>
+				<width>680</width>
+				<height>300</height>
+				<font>font10</font>
+				<textcolor>CCFFFFFF</textcolor>
+				<label>$INFO[Container(4000).ListItem.Plot]</label>
+				<autoscroll delay="8000" time="2000" repeat="10000">true</autoscroll>
+			</control>
+			<control type="textbox">
+				<top>764</top>
+				<width>680</width>
+				<height>120</height>
+				<font>font10</font>
+				<textcolor>99FFFFFF</textcolor>
+				<label>$INFO[Window(Home).Property(act1.l.cast),Cast: ]</label>
+			</control>
+		</control>
 
 		<!-- search page (sidebar "Search"): the field, then Movies / Shows / Episodes rows.
 		     service.act1 SearchPane turns the text into Jellyfin searches through JellyCon

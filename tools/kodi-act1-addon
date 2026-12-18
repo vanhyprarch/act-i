@@ -28,6 +28,43 @@ if not os.path.islink(dst) or os.readlink(dst) != src:
     os.symlink(src, dst)
     print(f"linked {dst} -> {src}")
 
+# Act I's interface sounds for Jellyfin and Plex (Navigation Sounds; bin/act1-media sets
+# lookandfeel.soundskin). Kodi itself keeps Kodi's sounds: not linked there.
+# The pack is a folder of links: its two sounds point at the level chosen in the menu
+# (Navigation Sounds: low | normal | high, AUDIO_NAV_SOUNDS_LEVEL; tools/act1-ui-sounds).
+SOUNDS = "resource.uisounds.act1"
+sounds_app = os.environ.get("KODI_APP", "") in ("jellyfin", "plex")
+
+
+def link(src, dst):
+    if not os.path.islink(dst) or os.readlink(dst) != src:
+        if os.path.lexists(dst):
+            os.remove(dst)
+        os.symlink(src, dst)
+        return True
+    return False
+
+
+if sounds_app:
+    pack = os.path.expanduser(f"~/act1/kodi/{SOUNDS}")
+    s_dst = os.path.join(kodi_data, "addons", SOUNDS)
+    if os.path.islink(s_dst):           # linked whole before 2026-12-17's levels
+        os.remove(s_dst)
+    try:
+        conf = open(os.path.expanduser("~/.config/act1/settings.conf")).read()
+        level = (re.search(r"^AUDIO_NAV_SOUNDS_LEVEL=(\w+)", conf, re.M) or [None, "normal"])[1]
+    except OSError:
+        level = "normal"
+    if level not in ("low", "normal", "high"):
+        level = "normal"
+    os.makedirs(os.path.join(s_dst, "resources"), exist_ok=True)
+    changed = link(os.path.join(pack, "addon.xml"), os.path.join(s_dst, "addon.xml"))
+    changed |= link(os.path.join(pack, "resources/sounds.xml"), os.path.join(s_dst, "resources/sounds.xml"))
+    for name in ("move.wav", "select.wav"):
+        changed |= link(os.path.join(pack, "levels", level, name), os.path.join(s_dst, "resources", name))
+    if changed:
+        print(f"{SOUNDS}: level {level}")
+
 # Act I key mappings (kodi/keymaps/*.xml)
 keymaps = os.path.join(kodi_data, "userdata/keymaps")
 os.makedirs(keymaps, exist_ok=True)
@@ -42,9 +79,7 @@ for name in os.listdir(os.path.expanduser("~/act1/kodi/keymaps")):
 
 # Bundled add-ons (zips) for this app
 extra = []
-# Plex DV / Jellyfin DV (Dolby Vision experiment, CB1's Kodi) take Plex's / Jellyfin's bundle
-bundle_app = {"plexdv": "plex", "jellyfindv": "jellyfin"}.get(os.environ.get("KODI_APP", ""),
-                                                            os.environ.get("KODI_APP", ""))
+bundle_app = os.environ.get("KODI_APP", "")
 bundle = os.path.join(os.environ.get("ACT1_KODI_BUNDLE", "/usr/local/share/act1/kodi-addons"), bundle_app)
 if os.environ.get("KODI_APP") and os.path.isdir(bundle):
     for z in sorted(glob.glob(os.path.join(bundle, "*.zip"))):
@@ -80,7 +115,8 @@ if not dbs:   # before Kodi's first start: create it, so our add-ons start enabl
     print("created the add-on database")
 if dbs:
     db = sqlite3.connect(dbs[-1])
-    for addon in ["service.act1", *sys.argv[1:], *[a for a in extra if not a.startswith("repository.")]]:
+    for addon in ["service.act1", *([SOUNDS] if sounds_app else []), *sys.argv[1:],
+                  *[a for a in extra if not a.startswith("repository.")]]:
         row = db.execute("SELECT enabled FROM installed WHERE addonID=?", (addon,)).fetchone()
         if row is None or not row[0]:
             now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")

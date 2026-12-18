@@ -13,6 +13,11 @@ output, what it accepts, and the channel setting chosen in the menu.
     act1-audio volume            JSON for the menu: system volume (0-100), muted, the two switches
     act1-audio volume N          set the system volume to N % (0-100; refused while kept at 100%)
     act1-audio keep system|kodi [on|off]   print / set "Keep System (Kodi) Volume at 100%"
+    act1-audio sounds [on|off]   print / set "Navigation Sounds" (menu, Jellyfin, Plex; default on):
+                                 the menu plays them itself (Sfx.qml), Jellyfin and Plex through
+                                 Kodi's sound pack resource.uisounds.act1 (bin/act1-media kodi)
+    act1-audio sounds-level [low|normal|high]   print / set their level (default normal; files
+                                 from tools/act1-ui-sounds; Jellyfin / Plex: from their next start)
     act1-audio full-volume       system volume to 100% and unmuted if kept (exit 1: PipeWire
                                  not ready, act1-session retries); nothing if not kept
 
@@ -59,6 +64,9 @@ CODECS = {"AC-3": "ac3", "E-AC-3": "eac3", "DTS": "dts", "DTS-HD": "dtshd", "MLP
 KODI_PT = ["ac3", "eac3", "dts", "truehd", "dtshd"]
 SPDIF_DEFAULTS = {"ac3": "on", "dts": "off"}               # Dolby Digital: nearly universal
 KEEP = {"system": "AUDIO_KEEP_SYSTEM_VOLUME", "kodi": "AUDIO_KEEP_KODI_VOLUME"}   # default on
+SOUNDS = "AUDIO_NAV_SOUNDS"     # Navigation Sounds, default on
+SOUNDS_LEVEL = "AUDIO_NAV_SOUNDS_LEVEL"     # low | normal (default) | high
+SOUND_LEVELS = ("low", "normal", "high")
 
 
 def run(*cmd):
@@ -372,7 +380,18 @@ def volume():
     return {"volume": round(float(m.group(1)) * 100) if m else None,
             "muted": "[MUTED]" in out,
             "keep_system": "on" if keep("system") else "off",
-            "keep_kodi": "on" if keep("kodi") else "off"}
+            "keep_kodi": "on" if keep("kodi") else "off",
+            "sounds": "on" if sounds() else "off",
+            "sounds_level": sounds_level()}
+
+
+def sounds():
+    return read_settings().get(SOUNDS, "on") != "off"
+
+
+def sounds_level():
+    level = read_settings().get(SOUNDS_LEVEL, "normal")
+    return level if level in SOUND_LEVELS else "normal"
 
 
 def set_volume(level):
@@ -417,6 +436,16 @@ def main(argv):
         if argv[2] == "system" and argv[3] == "on":
             set_volume(100)
         print(f"Keep {argv[2].capitalize()} Volume at 100%: {argv[3].capitalize()}")
+    elif cmd == "sounds" and len(argv) == 2:
+        print("on" if sounds() else "off")
+    elif cmd == "sounds" and len(argv) == 3 and argv[2] in ("on", "off"):
+        write_setting(SOUNDS, argv[2])
+        print(f"Navigation Sounds: {argv[2].capitalize()}")
+    elif cmd == "sounds-level" and len(argv) == 2:
+        print(sounds_level())
+    elif cmd == "sounds-level" and len(argv) == 3 and argv[2] in SOUND_LEVELS:
+        write_setting(SOUNDS_LEVEL, argv[2])
+        print(f"Navigation Sounds level: {argv[2].capitalize()}")
     elif cmd == "full-volume" and len(argv) == 2:
         if keep("system") and not set_volume(100):
             sys.exit(1)

@@ -134,6 +134,8 @@ if __name__ == "__main__":
         jf_detail = jf_home.DetailPane()
         jf_nav = jf_home.Navigator(jf_rows)
         jf_search = jf_home.SearchPane(jf_nav)
+        jf_watch = jf_home.ChangeWatcher(jf_rows, jf_nav)
+        jf_cast = jf_home.ListCast()
     now = 0.0
     while not monitor.abortRequested():
         if jf_home and now >= jf_next:    # libraries for the home screen: retry / refresh
@@ -150,6 +152,8 @@ if __name__ == "__main__":
                 jf_detail.tick(now)
                 jf_nav.tick(now)
                 jf_search.tick(now)
+                jf_watch.tick(now)
+                jf_cast.tick(now)
             except Exception as e:
                 import traceback
                 log(f"jellyfin home error: {e!r} {traceback.format_exc()}")

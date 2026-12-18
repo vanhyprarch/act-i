@@ -7,6 +7,8 @@ import Quickshell.Io
 FocusScope {
     id: page
     signal back()
+    signal openPage(string name)     // Dolby Vision Settings (DvSettingsPage.qml)
+    property int returnCursor: -1    // the row to come back to from that page
 
     property var values: ({})        // from `act1-media get`
     property var choices: ({})
@@ -72,7 +74,10 @@ FocusScope {
         { kind: "reset", key: "plex", icon: "restart_alt", title: "Reset Plex",
           help: "Signs out of your Plex account and erases everything Plex stored (database, cache, artwork, where you stopped), as after a fresh install. Your Multimedia Servers settings stay." },
         { kind: "reset", key: "kodi", icon: "restart_alt", title: "Reset Kodi",
-          help: "Erases everything Kodi stored (settings, sources, add-ons, database, cache, where you stopped), in both Kodi versions (with and without Dolby Vision), as after a fresh install. Your Multimedia Servers settings stay." },
+          help: "Erases everything Kodi stored (settings, sources, add-ons, database, cache, where you stopped), as after a fresh install. Your Multimedia Servers settings stay." },
+        { kind: "header", title: "Dolby Vision" },
+        { kind: "page", key: "dvsettings", icon: "hdr_on", title: "Dolby Vision Settings",
+          help: "How Jellyfin, Plex and Kodi play Dolby Vision and HDR10+ on this TV: chosen from what the TV declares, or set by hand." },
         { kind: "header", title: "Playback" },
         { kind: "toggle", key: "match_frame_rate", icon: "slow_motion_video", title: "Match Frame Rate",
           help: "Switch the TV to the video's frame rate (e.g. 23.976 Hz for films) for smooth motion." },
@@ -107,6 +112,7 @@ FocusScope {
 
     function valueLabel(r) {
         if (r && r.kind === "reset") return "";
+        if (r && r.kind === "page") return "›";
         if (r && r.key === "subtitle_language" && locked(r)) return values[r.key] || "";
         if (locked(r)) return "Set by Video";
         const v = values[r.key];
@@ -119,6 +125,7 @@ FocusScope {
     function change(i, step) {
         const r = rows[i];
         if (r && r.kind === "reset") { if (step === 1) { resetApp = r.key; resetSel = 0; } return; }
+        if (r && r.kind === "page") { if (step === 1) { returnCursor = cursor; openPage(r.key); } return; }
         const list = choices[r.key];
         if (!r || !list || values[r.key] === undefined || locked(r)) return;
         if (langKeys.indexOf(r.key) >= 0) { openPicker(r.key, "common"); return; }
@@ -181,9 +188,14 @@ FocusScope {
         }
     }
 
-    onVisibleChanged: if (visible) { cursor = 0; picker = ""; resetApp = ""; resetMessage = ""; getProc.running = true; }
+    onVisibleChanged: if (visible) {
+        cursor = returnCursor >= 0 ? returnCursor : 0;
+        returnCursor = -1;
+        picker = ""; resetApp = ""; resetMessage = ""; getProc.running = true;
+    }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (resetApp !== "") {
             if (k === Qt.Key_Up || k === Qt.Key_Left) resetSel = 0;

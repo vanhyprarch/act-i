@@ -3,7 +3,7 @@
 
     act1-initramfs-combine MAIN.img OTHER.img
 
-Adds to MAIN.img (Arch's kernel) the kernel modules of OTHER.img (the CachyOS
+Adds to MAIN.img (Arch's kernel) the kernel modules of OTHER.img (Act I's
 kernel) and any firmware file MAIN lacks, then deletes OTHER.img: every boot entry
 of the ISO then loads MAIN.img.
 

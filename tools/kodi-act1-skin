@@ -11,9 +11,8 @@ Also turns Kodi's startup splash off.
 """
 import os, re, sys
 
-# Estuary of the Kodi that will run ($KODI_ESTUARY from act1-session: Arch's kodi-gles, or
-# CB1's Kodi in /opt/kodi-act1-dv for Plex DV, the Dolby Vision experiment)
-ESTUARY = os.environ.get("KODI_ESTUARY") or "/usr/share/kodi/addons/skin.estuary"
+# Estuary of the Kodi that will run ($KODI_ESTUARY from act1-session: CB1's Kodi 22)
+ESTUARY = os.environ.get("KODI_ESTUARY") or "/opt/kodi-act1-dv/share/kodi/addons/skin.estuary"
 REPO = os.path.expanduser("~/act1/kodi/skins")
 KODI_DATA = os.environ.get("KODI_DATA") or os.path.expanduser("~/.kodi-jellyfin")
 NAMES = {"skin.act1": "Act I", "skin.act1.jellyfin": "Act I Jellyfin"}

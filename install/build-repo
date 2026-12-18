@@ -3,13 +3,13 @@
 #
 # Takes the packages in packages*.txt plus all their dependencies, at the
 # versions installed on THIS machine (the tested reference), from the pacman
-# cache or from Act I's own builds: ~/act1-build/kodi/out (kodi-gles with Act I's
-# patches), ~/act1-build/pkgs (other packages built from pkg/, e.g. python-bscpylgtv)
-# and ~/act1-build/extra (linux-cachyos-rc, the Experimental Kernel,
-# downloaded from CachyOS and checked against their signing key; linux-act1-dv and
-# kodi-act1-dv, the Dolby Vision kernel and Kodi, built from pkg/ on the build PC). Packages not
-# installed here (other GPU/CPU vendor) are downloaded at the version of the
-# current sync database.
+# cache or from Act I's own builds: ~/act1-build/kodi/out (Act I's former kodi-gles build,
+# unused since 2026.12-beta), ~/act1-build/pkgs (other packages built from pkg/, e.g. python-bscpylgtv)
+# and ~/act1-build/extra (linux-act1-dv and kodi-act1-dv, Act I's kernel and Kodi, and the NVIDIA
+# set, built from pkg/ on the build PC; packages held at a version Arch no longer has, from the
+# Arch Linux Archive with their signatures, e.g. nvidia-utils 620.73.04). Packages not installed
+# here (other GPU/CPU vendor, NVIDIA) are taken from those folders when there, with the
+# dependencies they bring, else downloaded at the version of the current sync database.
 #   build-repo OUTDIR
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
@@ -19,7 +19,7 @@ pkgdirs=("$HOME/act1-build/kodi/out" "$HOME/act1-build/pkgs" "$HOME/act1-build/e
 mkdir -p "$out"
 rm -f "$out"/*.pkg.tar.zst "$out"/*.pkg.tar.zst.sig   # no stale versions from an earlier build
 
-lists=("$here"/packages.txt "$here"/packages-intel.txt "$here"/packages-amd.txt)
+lists=("$here"/packages.txt "$here"/packages-intel.txt "$here"/packages-amd.txt "$here"/packages-nvidia.txt)
 wanted=$(grep -hvE '^\s*(#|$)' "${lists[@]}" | sort -u)
 
 # Split: installed here (exact local version) vs. not installed.
@@ -27,6 +27,61 @@ installed=() missing=()
 for p in $wanted; do
     if pacman -Qq "$p" >/dev/null 2>&1; then installed+=("$p"); else missing+=("$p"); fi
 done
+
+# Packages not installed here that Act I keeps as files (the NVIDIA set, held versions): taken
+# from Act I's folders, with their dependencies; a dependency provided by one of them (egl-gbm by
+# egl-gbm-act1) is not downloaded; installed dependencies join the closure (below); the rest is downloaded.
+if ((${#missing[@]})); then
+    plan=$(python3 -I - "${pkgdirs[@]:0:3}" -- "${missing[@]}" <<'EOF'
+import glob, os, re, subprocess, sys
+i = sys.argv.index("--")
+dirs, todo = sys.argv[1:i], sys.argv[i + 1:]
+def info(path):
+    out = subprocess.run(["bsdtar", "-xOf", path, ".PKGINFO"], capture_output=True, text=True).stdout
+    get = lambda k: [l.split(" = ", 1)[1] for l in out.splitlines() if l.startswith(k + " = ")]
+    return get("pkgname")[0], get("depend"), get("provides")
+def local_file(name):
+    for d in dirs:
+        files = [f for f in glob.glob(os.path.join(d, f"{name}-*.pkg.tar.zst"))
+                 if info(f)[0] == name]
+        if files:
+            return sorted(files)[-1]
+    return None
+installed = lambda dep: subprocess.run(["pacman", "-T", dep], capture_output=True).returncode == 0
+done, provided, plan = set(), set(), []
+while todo:
+    p = todo.pop(0)
+    if p in done:
+        continue
+    done.add(p)
+    f = local_file(p)
+    if f is None:
+        plan.append(("net", p)); continue
+    name, deps, provides = info(f)
+    plan.append(("local", f))
+    provided.update(re.split(r"[<>=]", x)[0] for x in provides)
+    for dep in deps:
+        n = re.split(r"[<>=]", dep)[0]
+        if installed(dep):
+            plan.append(("installed", n))
+        else:
+            todo.append(n)
+for kind, x in plan:
+    if kind == "net" and x in provided:
+        continue                      # e.g. egl-gbm, provided by egl-gbm-act1
+    print(kind, x)
+EOF
+)
+    missing=()
+    while read -r kind x; do
+        case "$kind" in
+            local)     cp -u "$x" "$out/"; [[ -f "$x.sig" ]] && cp -u "$x.sig" "$out/"
+                       echo "from Act I's folders: ${x##*/}" ;;
+            installed) installed+=("$x") ;;   # resolved with the closure below (provides too)
+            net)       missing+=("$x") ;;
+        esac
+    done <<<"$plan"
+fi
 
 # Dependency closure of the installed ones, resolved against the local db.
 closure=$(python3 -I - "${installed[@]}" <<'EOF'
@@ -90,9 +145,6 @@ if ((${#missing[@]})); then
     sudo rm -rf "$dl"
 fi
 
-# The CachyOS kernel's signature was checked at download (install/build-repo notes);
-# its key is not in Arch's keyring, so a new system could not check it again.
-rm -f "$out"/linux-cachyos-rc-*.sig
 rm -f "$out"/act1.db* "$out"/act1.files*
 repo-add -q "$out/act1.db.tar.zst" "$out"/*.pkg.tar.zst
 echo "repository: $out ($(ls "$out"/*.pkg.tar.zst | wc -l) packages, $(du -sh "$out" | cut -f1))"

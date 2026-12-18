@@ -1,0 +1,58 @@
+# Act I — the VA-API driver for NVIDIA (VA-API over NVDEC) that LibreELEC x CB1 R2.2.0 ships:
+# nvidia-vaapi-driver at the commit CB1 pins (0.0.18 plus the reviewed PRs CB1's FEL and HDR
+# decoding rely on, master of 2026-10-11) with CB1's two patches. Replaces Arch's
+# libva-nvidia-driver (0.0.19 is a different code line; see README.md). Installed only on
+# NVIDIA PCs. Based on Arch's libva-nvidia-driver PKGBUILD (Daniel Bermond) and CB1's
+# packages/multimedia/nvidia-vaapi-driver/package.mk.
+
+pkgname=libva-nvidia-driver-act1
+pkgver=0.0.18.r20261011.4430507
+pkgrel=1
+pkgdesc='VA-API implementation that uses NVDEC as a backend (LibreELEC x CB1 R2.2.0 version)'
+arch=('x86_64')
+url='https://github.com/elFarto/nvidia-vaapi-driver'
+license=('MIT')
+depends=(
+  'glibc'
+  'gst-plugins-bad-libs'
+  'libegl'
+)
+makedepends=(
+  'ffnvcodec-headers'
+  'libva'
+  'meson'
+)
+provides=("libva-nvidia-driver=$pkgver")
+conflicts=('libva-nvidia-driver' 'libva-vdpau-driver')
+_commit=443050726fdb30888a2ced1cea1c5d036ea3b15c   # CB1 R2.2.0's PKG_VERSION
+_patches=(
+  nvidia-vaapi-driver-0001-propagate-picture-resolve-failures.patch
+  nvidia-vaapi-driver-0002-allocate-compact-main10-decoders.patch
+)
+source=(
+  "nvidia-vaapi-driver-$_commit.tar.gz::https://github.com/elFarto/nvidia-vaapi-driver/archive/$_commit.tar.gz"
+  "${_patches[@]}"
+)
+sha256sums=(
+  'eb19284e5e8005efdb52341c4f5e55173423bdb095b90285392cc35aa724094e'
+  '32e08ef7b1ba6d45019ea8d7a99fb5448793c6bb371b052fadd2c85a43c3392c'
+  '3b94bbb80cd96689b2223bcfbfca326565f5ee9d03fe4b60f90e4a0208f27c86'
+)
+
+prepare() {
+  local p
+  for p in "${_patches[@]}"; do
+    echo "Applying $p"
+    patch --batch --forward --fuzz=0 -p1 -d "nvidia-vaapi-driver-$_commit" < "$p"
+  done
+}
+
+build() {
+  arch-meson "nvidia-vaapi-driver-$_commit" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir"
+  install -Dm644 "nvidia-vaapi-driver-$_commit/COPYING" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

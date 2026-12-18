@@ -193,6 +193,7 @@ FocusScope {
             onTriggered: if (page.adapter) page.adapter.discovering = false }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         const enter = k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space;
         const esc = k === Qt.Key_Escape || k === Qt.Key_Backspace;

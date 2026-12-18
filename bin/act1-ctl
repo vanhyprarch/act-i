@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Act I — control helper called by the menu.
-#   act1-ctl kodi [APP] -> leave Hyprland and start Kodi (GBM); APP = jellyfin
-#                      (default) | plex | kodi (Kodi as it is) | plexdv | jellyfindv | kodidv (on
-#                      CB1's Kodi, Dolby Vision experiment), each with its own Kodi data folder
-#   act1-ctl moonlight [ARGS...] -> leave Hyprland and start Moonlight on KMS
+#   act1-ctl kodi [APP] -> leave Hyprland and start Kodi (GBM, CB1's Kodi); APP = jellyfin
+#                      (default) | plex | kodi (Kodi as it is), each with its own Kodi data folder
+#   act1-ctl moonlight [ARGS...] -> leave Hyprland and start Moonlight on KMS; on NVIDIA as a
+#                      fullscreen window inside Hyprland instead (bin/act1-moonlight)
 #                      (ARGS go to Moonlight, e.g. "stream HOST APP")
 #   act1-ctl shell   -> leave Hyprland and drop to the tty
 #   act1-ctl poweroff|reboot -> shut down / restart the machine
@@ -16,6 +16,11 @@ stop_graphical_session() {
     timeout 10 systemctl --user stop hyprland-session.target graphical-session.target 2>/dev/null || true
 }
 mkdir -p "$RUN_DIR"
+here=$(dirname "$(readlink -f "$0")")
+if [[ "${1:-}" == moonlight && "$("$here/act1-hw" GPU_VENDOR 2>/dev/null)" == nvidia ]]; then
+    "$here/act1-audio" apply >/dev/null 2>&1      # the TV's audio capabilities, as below
+    exec "$here/act1-moonlight" --hyprland "${@:2}"
+fi
 case "${1:-}" in
     kodi|moonlight|shell)
         echo "$1" >"$RUN_DIR/next"
@@ -26,7 +31,6 @@ case "${1:-}" in
         fi
         # HDMI audio is only "connected" while something drives the display:
         # detect it now, for Kodi (see act1-session run_kodi).
-        here=$(dirname "$(readlink -f "$0")")
         [[ "$1" == kodi ]] && "$here/act1-hw" KODI_AUDIO >"$RUN_DIR/kodi-audio"
         # Same for the TV's audio capabilities (cached for Kodi/Moonlight).
         [[ "$1" != shell ]] && "$here/act1-audio" apply >/dev/null 2>&1
@@ -37,5 +41,5 @@ case "${1:-}" in
         # fall back to sudo when called from elsewhere (e.g. SSH).
         stop_graphical_session
         systemctl --no-ask-password "$1" 2>/dev/null || sudo -n systemctl "$1" ;;
-    *) echo "usage: act1-ctl kodi [jellyfin|plex|kodi|plexdv|jellyfindv|kodidv]|moonlight|shell|poweroff|reboot" >&2; exit 2 ;;
+    *) echo "usage: act1-ctl kodi [jellyfin|plex|kodi]|moonlight|shell|poweroff|reboot" >&2; exit 2 ;;
 esac

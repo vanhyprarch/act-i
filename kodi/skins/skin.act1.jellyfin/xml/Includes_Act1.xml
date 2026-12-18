@@ -26,6 +26,162 @@
 		<value>$INFO[ListItem.Year]</value>
 	</variable>
 
+	<!-- poster card art: the title's poster, else (a season without its own image, e.g. a
+	     season folder Jellyfin could not number) the series poster, as Jellyfin's web app does -->
+	<variable name="Act1PosterArt">
+		<value condition="!String.IsEmpty(ListItem.Art(poster))">$INFO[ListItem.Art(poster)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(season.poster))">$INFO[ListItem.Art(season.poster)]</value>
+		<!-- a season folder Jellyfin could not number: the official season's poster (service.act1:
+		     season_posters, act1.sp.N), else the series poster -->
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.1)) + [String.EndsWith(ListItem.Label, Season 01) | String.EndsWith(ListItem.Label, Season 1)]">$INFO[Window(Home).Property(act1.sp.1)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.2)) + [String.EndsWith(ListItem.Label, Season 02) | String.EndsWith(ListItem.Label, Season 2)]">$INFO[Window(Home).Property(act1.sp.2)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.3)) + [String.EndsWith(ListItem.Label, Season 03) | String.EndsWith(ListItem.Label, Season 3)]">$INFO[Window(Home).Property(act1.sp.3)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.4)) + [String.EndsWith(ListItem.Label, Season 04) | String.EndsWith(ListItem.Label, Season 4)]">$INFO[Window(Home).Property(act1.sp.4)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.5)) + [String.EndsWith(ListItem.Label, Season 05) | String.EndsWith(ListItem.Label, Season 5)]">$INFO[Window(Home).Property(act1.sp.5)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.6)) + [String.EndsWith(ListItem.Label, Season 06) | String.EndsWith(ListItem.Label, Season 6)]">$INFO[Window(Home).Property(act1.sp.6)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.7)) + [String.EndsWith(ListItem.Label, Season 07) | String.EndsWith(ListItem.Label, Season 7)]">$INFO[Window(Home).Property(act1.sp.7)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.8)) + [String.EndsWith(ListItem.Label, Season 08) | String.EndsWith(ListItem.Label, Season 8)]">$INFO[Window(Home).Property(act1.sp.8)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.9)) + [String.EndsWith(ListItem.Label, Season 09) | String.EndsWith(ListItem.Label, Season 9)]">$INFO[Window(Home).Property(act1.sp.9)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.10)) + [String.EndsWith(ListItem.Label, Season 10)]">$INFO[Window(Home).Property(act1.sp.10)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.11)) + [String.EndsWith(ListItem.Label, Season 11)]">$INFO[Window(Home).Property(act1.sp.11)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.12)) + [String.EndsWith(ListItem.Label, Season 12)]">$INFO[Window(Home).Property(act1.sp.12)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.13)) + [String.EndsWith(ListItem.Label, Season 13)]">$INFO[Window(Home).Property(act1.sp.13)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.14)) + [String.EndsWith(ListItem.Label, Season 14)]">$INFO[Window(Home).Property(act1.sp.14)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.15)) + [String.EndsWith(ListItem.Label, Season 15)]">$INFO[Window(Home).Property(act1.sp.15)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.16)) + [String.EndsWith(ListItem.Label, Season 16)]">$INFO[Window(Home).Property(act1.sp.16)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.17)) + [String.EndsWith(ListItem.Label, Season 17)]">$INFO[Window(Home).Property(act1.sp.17)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.18)) + [String.EndsWith(ListItem.Label, Season 18)]">$INFO[Window(Home).Property(act1.sp.18)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.19)) + [String.EndsWith(ListItem.Label, Season 19)]">$INFO[Window(Home).Property(act1.sp.19)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.20)) + [String.EndsWith(ListItem.Label, Season 20)]">$INFO[Window(Home).Property(act1.sp.20)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.21)) + [String.EndsWith(ListItem.Label, Season 21)]">$INFO[Window(Home).Property(act1.sp.21)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.22)) + [String.EndsWith(ListItem.Label, Season 22)]">$INFO[Window(Home).Property(act1.sp.22)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.23)) + [String.EndsWith(ListItem.Label, Season 23)]">$INFO[Window(Home).Property(act1.sp.23)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.24)) + [String.EndsWith(ListItem.Label, Season 24)]">$INFO[Window(Home).Property(act1.sp.24)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.25)) + [String.EndsWith(ListItem.Label, Season 25)]">$INFO[Window(Home).Property(act1.sp.25)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.26)) + [String.EndsWith(ListItem.Label, Season 26)]">$INFO[Window(Home).Property(act1.sp.26)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.27)) + [String.EndsWith(ListItem.Label, Season 27)]">$INFO[Window(Home).Property(act1.sp.27)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.28)) + [String.EndsWith(ListItem.Label, Season 28)]">$INFO[Window(Home).Property(act1.sp.28)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.29)) + [String.EndsWith(ListItem.Label, Season 29)]">$INFO[Window(Home).Property(act1.sp.29)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.30)) + [String.EndsWith(ListItem.Label, Season 30)]">$INFO[Window(Home).Property(act1.sp.30)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.31)) + [String.EndsWith(ListItem.Label, Season 31)]">$INFO[Window(Home).Property(act1.sp.31)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.32)) + [String.EndsWith(ListItem.Label, Season 32)]">$INFO[Window(Home).Property(act1.sp.32)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.33)) + [String.EndsWith(ListItem.Label, Season 33)]">$INFO[Window(Home).Property(act1.sp.33)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.34)) + [String.EndsWith(ListItem.Label, Season 34)]">$INFO[Window(Home).Property(act1.sp.34)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.35)) + [String.EndsWith(ListItem.Label, Season 35)]">$INFO[Window(Home).Property(act1.sp.35)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.36)) + [String.EndsWith(ListItem.Label, Season 36)]">$INFO[Window(Home).Property(act1.sp.36)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.37)) + [String.EndsWith(ListItem.Label, Season 37)]">$INFO[Window(Home).Property(act1.sp.37)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.38)) + [String.EndsWith(ListItem.Label, Season 38)]">$INFO[Window(Home).Property(act1.sp.38)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.39)) + [String.EndsWith(ListItem.Label, Season 39)]">$INFO[Window(Home).Property(act1.sp.39)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + !String.IsEmpty(Window(Home).Property(act1.sp.40)) + [String.EndsWith(ListItem.Label, Season 40)]">$INFO[Window(Home).Property(act1.sp.40)]</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) | String.IsEqual(ListItem.DBType,episode)">$INFO[ListItem.Art(tvshow.poster)]</value>
+	</variable>
+	<!-- poster card label: a season folder named "<series> Season NN" (Jellyfin keeps the folder
+	     name when it cannot number the season) shows as "Season N"; display only: the order
+	     stays the server's. Not from ListItem.Season: Kodi reports 0 for those seasons. -->
+	<variable name="Act1PosterLabel">
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 01) | String.EndsWith(ListItem.Label, Season 1)]">Season 1</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 02) | String.EndsWith(ListItem.Label, Season 2)]">Season 2</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 03) | String.EndsWith(ListItem.Label, Season 3)]">Season 3</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 04) | String.EndsWith(ListItem.Label, Season 4)]">Season 4</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 05) | String.EndsWith(ListItem.Label, Season 5)]">Season 5</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 06) | String.EndsWith(ListItem.Label, Season 6)]">Season 6</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 07) | String.EndsWith(ListItem.Label, Season 7)]">Season 7</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 08) | String.EndsWith(ListItem.Label, Season 8)]">Season 8</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 09) | String.EndsWith(ListItem.Label, Season 9)]">Season 9</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 10)]">Season 10</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 11)]">Season 11</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 12)]">Season 12</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 13)]">Season 13</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 14)]">Season 14</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 15)]">Season 15</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 16)]">Season 16</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 17)]">Season 17</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 18)]">Season 18</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 19)]">Season 19</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 20)]">Season 20</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 21)]">Season 21</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 22)]">Season 22</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 23)]">Season 23</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 24)]">Season 24</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 25)]">Season 25</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 26)]">Season 26</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 27)]">Season 27</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 28)]">Season 28</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 29)]">Season 29</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 30)]">Season 30</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 31)]">Season 31</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 32)]">Season 32</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 33)]">Season 33</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 34)]">Season 34</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 35)]">Season 35</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 36)]">Season 36</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 37)]">Season 37</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 38)]">Season 38</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 39)]">Season 39</value>
+		<value condition="String.IsEqual(ListItem.DBType,season) + [String.EndsWith(ListItem.Label, Season 40)]">Season 40</value>
+		<value condition="String.IsEqual(ListItem.DBType,episode)">$INFO[ListItem.TVShowTitle]</value>
+		<value>$INFO[ListItem.Label]</value>
+	</variable>
+
+	<!-- the library page (a library selected in the sidebar, no title page or series page over it) -->
+	<expression name="Act1LibraryShown">!String.IsEmpty(Container(9000).ListItem.Property(browse)) + String.IsEmpty(Window(Home).Property(act1.detail)) + String.IsEmpty(Window(Home).Property(act1.view))</expression>
+
+	<!-- library view bar: the active view's button is lighter -->
+	<variable name="Act1ViewPostersBg">
+		<value condition="!String.IsEqual(Skin.String(act1.libview),list)">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+	<variable name="Act1ViewListBg">
+		<value condition="String.IsEqual(Skin.String(act1.libview),list)">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+
+	<!-- list view, second column: the year, or S1:E3 for an episode -->
+	<variable name="Act1ListLine2">
+		<value condition="String.IsEqual(ListItem.DBType,episode)">$INFO[ListItem.Season,S,]$INFO[ListItem.Episode,:E,]</value>
+		<value>$INFO[ListItem.Year]</value>
+	</variable>
+
+	<!-- library view bar filters (Window(Home).Property(act1.filter), empty = All) -->
+	<variable name="Act1FilterTitle">
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),unwatched)">  ·  Unwatched</value>
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),progress)">  ·  $VAR[Act1ProgressLabel]</value>
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),recent)">  ·  Recently Added</value>
+	</variable>
+	<!-- the third filter: films started (In Progress); for a series library, Next Up -->
+	<variable name="Act1ProgressLabel">
+		<value condition="String.IsEqual(Container(9000).ListItem.Property(type),tvshows)">Next Up</value>
+		<value>In Progress</value>
+	</variable>
+	<variable name="Act1FilterAllBg">
+		<value condition="String.IsEmpty(Window(Home).Property(act1.filter))">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+	<variable name="Act1FilterUnwatchedBg">
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),unwatched)">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+	<variable name="Act1FilterProgressBg">
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),progress)">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+	<variable name="Act1FilterRecentBg">
+		<value condition="String.IsEqual(Window(Home).Property(act1.filter),recent)">FF4A4A4A</value>
+		<value>FF2A2A2A</value>
+	</variable>
+
+	<!-- list view info panel (outside the container: Container(4000).ListItem, which stays the
+	     library's title also while the focus is elsewhere) -->
+	<variable name="Act1InfoPoster">
+		<value condition="!String.IsEmpty(Container(4000).ListItem.Art(poster))">$INFO[Container(4000).ListItem.Art(poster)]</value>
+		<value condition="!String.IsEmpty(Container(4000).ListItem.Art(season.poster))">$INFO[Container(4000).ListItem.Art(season.poster)]</value>
+		<value>$INFO[Container(4000).ListItem.Art(tvshow.poster)]</value>
+	</variable>
+	<variable name="Act1InfoTitle">
+		<value condition="String.IsEqual(Container(4000).ListItem.DBType,episode)">$INFO[Container(4000).ListItem.TVShowTitle][CR][COLOR B3FFFFFF]$INFO[Container(4000).ListItem.Season,S,]$INFO[Container(4000).ListItem.Episode,:E,]$INFO[Container(4000).ListItem.Title,  ·  ][/COLOR]</value>
+		<value>$INFO[Container(4000).ListItem.Label]</value>
+	</variable>
+
 	<!-- row title -->
 	<include name="Act1RowTitle">
 		<param name="id"/>
@@ -295,12 +451,16 @@
 		<param name="layouts"/>
 		<param name="onback">SetProperty(act1.back.req,1,home)</param>
 		<param name="onleft">noop</param>
+		<param name="onup">noop</param>
+		<param name="top">50</param>
+		<param name="height">966</param>
+		<param name="loading">true</param>
 		<definition>
 			<!-- id = grid ID + 9: service.act1 asks whether the page is shown (a hidden
 			     grid reports IsUpdating forever and reports itself visible) -->
 			<control type="group" id="$PARAM[id]9">
 				<left>400</left>
-				<top>50</top>
+				<top>$PARAM[top]</top>
 				<visible>$PARAM[visible]</visible>
 				<control type="label">
 					<left>8</left>
@@ -341,13 +501,14 @@
 					<font>font13</font>
 					<textcolor>80FFFFFF</textcolor>
 					<label>Loading…</label>
-					<visible>String.IsEmpty(Window(Home).Property(act1.c.$PARAM[id])) | Container($PARAM[id]).IsUpdating</visible>
+					<visible>$PARAM[loading] + [String.IsEmpty(Window(Home).Property(act1.c.$PARAM[id])) | Container($PARAM[id]).IsUpdating]</visible>
 				</control>
 				<control type="panel" id="$PARAM[id]">
 					<top>64</top>
 					<width>1520</width>
-					<height>966</height>
+					<height>$PARAM[height]</height>
 					<orientation>vertical</orientation>
+					<onup>$PARAM[onup]</onup>
 					<onleft>$PARAM[onleft]</onleft>
 					<onleft>SetFocus(9000)</onleft>
 					<onback>$PARAM[onback]</onback>
@@ -363,8 +524,9 @@
 	<!-- poster cards (200x300): Latest rows -->
 	<include name="Act1PosterLayouts">
 		<param name="id"/>
+		<param name="condition">true</param>
 		<definition>
-		<itemlayout width="216" height="392">
+		<itemlayout width="216" height="392" condition="$PARAM[condition]">
 			<control type="group">
 				<left>8</left>
 				<top>8</top>
@@ -377,7 +539,7 @@
 					<width>200</width>
 					<height>300</height>
 					<aspectratio scalediffuse="false">scale</aspectratio>
-					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$INFO[ListItem.Art(poster)]</texture>
+					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$VAR[Act1PosterArt]</texture>
 				</control>
 				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
 					<left>152</left>
@@ -393,7 +555,7 @@
 					<height>34</height>
 					<font>font10</font>
 					<textcolor>CCFFFFFF</textcolor>
-					<label>$INFO[ListItem.Label]</label>
+					<label>$VAR[Act1PosterLabel]</label>
 				</control>
 				<control type="label">
 					<top>344</top>
@@ -401,11 +563,11 @@
 					<height>30</height>
 					<font>font10</font>
 					<textcolor>80FFFFFF</textcolor>
-					<label>$INFO[ListItem.Year]</label>
+					<label>$VAR[Act1Line2]</label>
 				</control>
 			</control>
 		</itemlayout>
-		<focusedlayout width="216" height="392">
+		<focusedlayout width="216" height="392" condition="$PARAM[condition]">
 			<control type="group">
 				<left>8</left>
 				<top>8</top>
@@ -418,7 +580,7 @@
 					<width>200</width>
 					<height>300</height>
 					<aspectratio scalediffuse="false">scale</aspectratio>
-					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$INFO[ListItem.Art(poster)]</texture>
+					<texture diffuse="special://skin/act1media/mask-poster.png" background="true">$VAR[Act1PosterArt]</texture>
 				</control>
 				<control type="image">	<!-- watched (Jellyfin's blue check), top right -->
 					<left>152</left>
@@ -442,7 +604,7 @@
 					<height>34</height>
 					<font>font10</font>
 					<textcolor>FFFFFFFF</textcolor>
-					<label>$INFO[ListItem.Label]</label>
+					<label>$VAR[Act1PosterLabel]</label>
 					<scroll>true</scroll>
 				</control>
 				<control type="label">
@@ -451,7 +613,7 @@
 					<height>30</height>
 					<font>font10</font>
 					<textcolor>B3FFFFFF</textcolor>
-					<label>$INFO[ListItem.Year]</label>
+					<label>$VAR[Act1Line2]</label>
 				</control>
 			</control>
 		</focusedlayout>
@@ -484,7 +646,7 @@
 				<scrolltime tween="cubic" easing="out">250</scrolltime>
 				<include content="Act1PosterLayouts"><param name="id">$PARAM[id]</param></include>
 				<include>Act1CardClick</include>
-				<content target="videos">$INFO[Window(Home).Property(act1.lib.$PARAM[n].latest)]</content>
+				<content target="videos">$INFO[Window(Home).Property(act1.lib.$PARAM[n].latest)]$INFO[Window(Home).Property(act1.row.$PARAM[id]),&amp;act1=,]</content>
 				<visible>!String.IsEmpty(Window(Home).Property(act1.row.$PARAM[id])) + [Integer.IsGreater(Container($PARAM[id]).NumItems,0) | String.IsEmpty(Window(Home).Property(act1.row.$PARAM[id].done))]</visible>
 			</control>
 		</definition>
@@ -525,6 +687,7 @@
 			<item>
 				<label>$INFO[Window(Home).Property(act1.lib.$PARAM[n].name)]</label>
 				<property name="browse">$INFO[Window(Home).Property(act1.lib.$PARAM[n].browse)]</property>
+				<property name="type">$INFO[Window(Home).Property(act1.lib.$PARAM[n].type)]</property>
 				<onclick>SetFocus(4000)</onclick>
 				<visible>!String.IsEmpty(Window(Home).Property(act1.lib.$PARAM[n].name))</visible>
 			</item>
@@ -552,6 +715,146 @@
 				<onclick>$PARAM[onclick]</onclick>
 				<onback>SetProperty(act1.back.req,1,home)</onback>
 				<visible>$PARAM[visible]</visible>
+			</control>
+		</definition>
+	</include>
+
+	<!-- library grid as a list (view bar "List", Skin.String(act1.libview) = list): one row
+	     per title on the left half; the right half is the info panel (Home.xml, 4370) -->
+	<include name="Act1ListLayouts">
+		<param name="id"/>
+		<param name="condition">true</param>
+		<definition>
+		<itemlayout width="1520" height="68" condition="$PARAM[condition]">
+			<control type="label">
+				<left>28</left>
+				<width>560</width>
+				<height>64</height>
+				<aligny>center</aligny>
+				<font>font12</font>
+				<textcolor>CCFFFFFF</textcolor>
+				<label>$VAR[Act1PosterLabel]</label>
+			</control>
+			<control type="label">
+				<left>590</left>
+				<width>110</width>
+				<height>64</height>
+				<align>right</align>
+				<aligny>center</aligny>
+				<font>font10</font>
+				<textcolor>80FFFFFF</textcolor>
+				<label>$VAR[Act1ListLine2]</label>
+			</control>
+			<control type="image">
+				<left>714</left>
+				<top>16</top>
+				<width>32</width>
+				<height>32</height>
+				<texture>special://skin/act1media/watched.png</texture>
+				<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+			</control>
+		</itemlayout>
+		<focusedlayout width="1520" height="68" condition="$PARAM[condition]">
+			<control type="image">
+				<width>760</width>
+				<height>64</height>
+				<texture border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texture>
+				<visible>Control.HasFocus($PARAM[id])</visible>
+			</control>
+			<control type="image">
+				<width>760</width>
+				<height>64</height>
+				<texture border="20" colordiffuse="FF2A2A2A">special://skin/act1media/round.png</texture>
+				<visible>!Control.HasFocus($PARAM[id])</visible>
+			</control>
+			<control type="label">
+				<left>28</left>
+				<width>560</width>
+				<height>64</height>
+				<aligny>center</aligny>
+				<font>font12</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<label>$VAR[Act1PosterLabel]</label>
+				<scroll>true</scroll>
+			</control>
+			<control type="label">
+				<left>590</left>
+				<width>110</width>
+				<height>64</height>
+				<align>right</align>
+				<aligny>center</aligny>
+				<font>font10</font>
+				<textcolor>CCFFFFFF</textcolor>
+				<label>$VAR[Act1ListLine2]</label>
+			</control>
+			<control type="image">
+				<left>714</left>
+				<top>16</top>
+				<width>32</width>
+				<height>32</height>
+				<texture>special://skin/act1media/watched.png</texture>
+				<visible>Integer.IsGreater(ListItem.PlayCount,0)</visible>
+			</control>
+		</focusedlayout>
+		</definition>
+	</include>
+
+	<!-- library grid: posters or list (one container, so position, loading and refresh stay
+	     the same; Kodi picks the layout whose condition holds) -->
+	<include name="Act1LibraryLayouts">
+		<param name="id"/>
+		<definition>
+			<include content="Act1ListLayouts">
+				<param name="id">$PARAM[id]</param>
+				<param name="condition">String.IsEqual(Skin.String(act1.libview),list)</param>
+			</include>
+			<include content="Act1PosterLayouts">
+				<param name="id">$PARAM[id]</param>
+				<param name="condition">!String.IsEqual(Skin.String(act1.libview),list)</param>
+			</include>
+		</definition>
+	</include>
+
+	<!-- library view bar button: the active choice is lighter when not focused -->
+	<include name="Act1BarButton">
+		<param name="id"/>
+		<param name="label"/>
+		<param name="onclick"/>
+		<param name="nofocus">FF2A2A2A</param>
+		<definition>
+			<control type="button" id="$PARAM[id]">
+				<width>auto</width>
+				<height>50</height>
+				<textoffsetx>28</textoffsetx>
+				<aligny>center</aligny>
+				<font>font10</font>
+				<textcolor>B3FFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="$PARAM[nofocus]">special://skin/act1media/round.png</texturenofocus>
+				<label>$PARAM[label]</label>
+				<onclick>$PARAM[onclick]</onclick>
+				<ondown>4000</ondown>
+				<onback>SetFocus(9000)</onback>
+			</control>
+		</definition>
+	</include>
+
+	<!-- dialog button (DialogConfirm.xml: Yes / No / custom; Kodi sets the label) -->
+	<include name="Act1DialogButton">
+		<param name="id"/>
+		<definition>
+			<control type="button" id="$PARAM[id]">
+				<width>260</width>
+				<height>60</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font12</font>
+				<textcolor>CCFFFFFF</textcolor>
+				<focusedcolor>FFFFFFFF</focusedcolor>
+				<texturefocus border="20" colordiffuse="FF00A4DC">special://skin/act1media/round.png</texturefocus>
+				<texturenofocus border="20" colordiffuse="FF2A2A2A">special://skin/act1media/round.png</texturenofocus>
+				<label></label>
 			</control>
 		</definition>
 	</include>

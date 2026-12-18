@@ -7,6 +7,9 @@
 #   TV_4K          1 if the TV offers 3840x2160, else 0
 #   KODI_AUDIO     ALSA HDMI device of the connected TV, Kodi syntax
 #                  (e.g. ALSA:hdmi:CARD=PCH,DEV=0); empty if not found
+#   NVIDIA         an NVIDIA display device on the PCI bus, whatever driver it has:
+#                  none | turing (Turing or newer: supported, install/packages-nvidia.txt)
+#                  | old (older than Turing: NVIDIA's open kernel modules refuse it)
 #   act1-hw            all keys
 #   act1-hw KEY        just the value of KEY
 set -u
@@ -35,6 +38,17 @@ case "$gpu_driver" in
     *)       gpu_vendor=other ;;
 esac
 
+# NVIDIA display devices (PCI class 0x03xxxx, vendor 0x10de), read from sysfs, so the answer
+# does not depend on a driver being loaded (installer, first boot). NVIDIA's open kernel modules
+# support Turing and newer; Turing's device ids start at 0x1e00 (TU102), every older family
+# (Pascal, Volta and before) is below it.
+nvidia=none
+for d in /sys/bus/pci/devices/*; do
+    [[ "$(cat "$d/vendor" 2>/dev/null)" == 0x10de && "$(cat "$d/class" 2>/dev/null)" == 0x03* ]] || continue
+    if (( $(cat "$d/device") >= 0x1e00 )); then nvidia=turing; break; fi
+    nvidia=old
+done
+
 tv_4k=0
 [[ -n "$card_dir" ]] && grep -qx 3840x2160 "$card_dir/modes" 2>/dev/null && tv_4k=1
 
@@ -62,8 +76,9 @@ out() {
         CONNECTOR)   echo "$connector" ;;
         TV_4K)       echo "$tv_4k" ;;
         KODI_AUDIO)  echo "$kodi_audio" ;;
+        NVIDIA)      echo "$nvidia" ;;
         "")
-            for k in GPU_DRIVER GPU_VENDOR CONNECTOR TV_4K KODI_AUDIO; do
+            for k in GPU_DRIVER GPU_VENDOR CONNECTOR TV_4K KODI_AUDIO NVIDIA; do
                 echo "$k=$(out "$k")"   # values never contain spaces
             done ;;
         *) echo "unknown key: $1" >&2; return 2 ;;

@@ -11,6 +11,7 @@ FocusScope {
     property int selected: 0
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         if (event.key === Qt.Key_Up) selected = Math.max(0, selected - 1);
         else if (event.key === Qt.Key_Down) selected = Math.min(items.length - 1, selected + 1);
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)

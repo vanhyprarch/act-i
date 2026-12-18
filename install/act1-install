@@ -17,6 +17,7 @@
 #   ACT1_TIMEZONE   default: Europe/Rome
 #   ACT1_GPU        intel | amd | other   (default: detected)
 #   ACT1_CPU        intel | amd           (default: detected)
+#   ACT1_NVIDIA     none | turing | old    (default: detected, bin/act1-hw NVIDIA)
 #   ACT1_CMDLINE    extra kernel parameters
 #   ACT1_REPO       offline repository dir with act1.db  (default: /opt/act1-repo)
 #   ACT1_SRC        Act I git checkout to copy           (default: this repo)
@@ -58,10 +59,15 @@ detect_gpu() {
 detect_cpu() { grep -q -m1 GenuineIntel /proc/cpuinfo && echo intel || echo amd; }
 ACT1_GPU=${ACT1_GPU:-$(detect_gpu)}
 ACT1_CPU=${ACT1_CPU:-$(detect_cpu)}
+# NVIDIA (experimental): Turing and newer get LibreELEC x CB1's NVIDIA stack
+# (install/packages-nvidia.txt); older NVIDIA GPUs are not supported (no NVIDIA driver installed).
+# PCs with both integrated and NVIDIA graphics are not supported: the user turns one off.
+ACT1_NVIDIA=${ACT1_NVIDIA:-$("$ACT1_SRC/bin/act1-hw" NVIDIA 2>/dev/null || echo none)}
 
 # ---- questions ------------------------------------------------------------
 echo
-echo "Act I installer — GPU: $ACT1_GPU, CPU: $ACT1_CPU"
+echo "Act I installer — GPU: $ACT1_GPU, CPU: $ACT1_CPU, NVIDIA: $ACT1_NVIDIA"
+[[ $ACT1_NVIDIA == old ]] && echo "Note: this NVIDIA GPU is older than a GeForce GTX 16 / RTX 20: Act I does not support it (no NVIDIA driver will be installed)."
 
 # Keyboard first: the ISO's console starts with the US layout, and disk, names and
 # password must be typed with the layout the installed system will use.
@@ -136,7 +142,7 @@ echo
 echo "  Disk:      $ACT1_DISK  ($(lsblk -dno SIZE,MODEL "$ACT1_DISK" | xargs))  — EVERYTHING ON IT WILL BE ERASED"
 echo "  Hostname:  $ACT1_HOSTNAME     User: $ACT1_USER"
 echo "  Keyboard:  $ACT1_KEYMAP (X11: $XKB_LAYOUT)     Time zone: $ACT1_TIMEZONE"
-echo "  Hardware:  GPU $ACT1_GPU, CPU $ACT1_CPU"
+echo "  Hardware:  GPU $ACT1_GPU, CPU $ACT1_CPU, NVIDIA $ACT1_NVIDIA"
 if [[ "${ACT1_YES:-}" != 1 ]]; then
     read -r -p "Type ERASE to continue: " c
     [[ "$c" == ERASE ]] || die "aborted"
@@ -188,22 +194,19 @@ case "$ACT1_GPU" in
     amd)   pkgs+=" vulkan-radeon" ;;
 esac
 pkgs+=" ${ACT1_CPU}-ucode"
-# Experimental Kernel (CachyOS build for x86-64-v3): only on CPUs that can run it
-if ! grep -qw avx2 /proc/cpuinfo || ! grep -qw bmi2 /proc/cpuinfo || ! grep -qw fma /proc/cpuinfo; then
-    pkgs=$(sed 's/\blinux-cachyos-rc\b//' <<<"$pkgs")
-fi
+[[ $ACT1_NVIDIA == turing ]] && pkgs+=" $(pkglist packages-nvidia.txt | tr '\n' ' ')"
 conf=$(mktemp)
 cat >"$conf" <<EOF
 [options]
-Architecture = x86_64 x86_64_v3
+Architecture = x86_64
 SigLevel = Required DatabaseOptional
 LocalFileSigLevel = Optional
 ParallelDownloads = 5
 
 [act1]
-# Act I's own packages (kodi-gles with Act I's patches) are not signed; the stick's
-# repository was checked when it was built (Arch packages: their signatures; the
-# CachyOS kernel: CachyOS's key).
+# Act I's own packages (kernel and Kodi from LibreELEC x CB1, python-bscpylgtv) are not
+# signed; the stick's repository was checked when it was built (Arch packages: their
+# signatures).
 SigLevel = Optional TrustAll
 Server = file://$ACT1_REPO
 EOF
@@ -296,6 +299,9 @@ linux   /vmlinuz-linux
 initrd  /initramfs-linux.img
 options $A_CMDLINE
 EOF
+# Act I's kernel (LibreELEC x CB1) as the default entry, Arch's kernel above as the rescue
+# entry; the firmware's variables are left alone (we are in a chroot)
+python3 $H/act1/bin/act1-kernel setup --no-variables
 # Boot splash, hidden boot menu (hold Space at power on), quiet kernel; rebuilds the initramfs.
 $H/act1/install/act1-boot-splash $A_USER
 CHROOT

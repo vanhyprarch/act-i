@@ -6,16 +6,16 @@ Audio and Subtitles only).
     act1-media get              JSON for the menu: current values, choices, GPU decoders
     act1-media set KEY VALUE    save a menu choice (KEY as in `get`, e.g. quality 20)
     act1-media kodi [APP]       Kodi settings (id=value per line) for kodi-settings.py;
-                                APP (jellyfin | plex | kodi | plexdv | jellyfindv | kodidv) adds the audio / subtitle languages
+                                APP (jellyfin | plex | kodi) adds the audio / subtitle languages
                                 where Kodi picks the tracks (Jellyfin: JellyCon leaves it to Kodi;
                                 Plex: PlexMod follows the Plex account's language settings)
     act1-media reset APP        Settings → Multimedia Servers → Reset Apps: erase APP's Kodi
-                                folder (~/.kodi-jellyfin | ~/.kodi-plex): server connection /
+                                folder (~/.kodi-jellyfin | ~/.kodi-plex | ~/.kodi-kodi): server connection /
                                 Plex sign-in, database, cache, artwork, Kodi's own settings.
                                 At its next start act1-session builds it again as after a
                                 fresh install (skin, bundled add-ons, Act I's settings, which
                                 stay in settings.conf). Refused while Kodi runs.
-    act1-media addon APP        add-on settings for APP (jellyfin | plex | plexdv | jellyfindv): one line
+    act1-media addon APP        add-on settings for APP (jellyfin | plex): one line
                                 "ADDON_ID key=value ..." for tools/kodi-addon-settings
 
 The choices live in ~/.config/act1/settings.conf (shared with bin/act1-audio,
@@ -185,8 +185,7 @@ def video_fixed():
 def kodi_settings(v, app=""):
     out = {}
     # Jellyfin (JellyCon) and Kodi itself play with Kodi's language choice; PlexMod has its own.
-    # jellyfindv: Jellyfin on CB1's Kodi (Dolby Vision experiment)
-    if app in ("jellyfin", "jellyfindv", "kodi", "kodidv"):
+    if app in ("jellyfin", "kodi"):
         # Kodi: "none", "forced_only" (signs / foreign parts), or a language whose
         # subtitles are shown even when the audio is in that language too.
         out["locale.subtitlelanguage"] = {"off": "none", "forced": "forced_only"}.get(
@@ -194,6 +193,12 @@ def kodi_settings(v, app=""):
         # Kodi: "mediadefault" (the track flagged default), "original", or a language
         # (falls back to the default track when the file has none in it)
         out["locale.audiolanguage"] = v["audio_language"]
+    if app in ("jellyfin", "plex"):
+        # Navigation Sounds (Settings → Device Settings → Audio, bin/act1-audio sounds): the
+        # menu's two sounds (kodi/resource.uisounds.act1, linked by tools/kodi-act1-addon),
+        # or none. Kodi itself keeps Kodi's own sounds.
+        on = read_settings().get("AUDIO_NAV_SOUNDS", "on") != "off"
+        out["lookandfeel.soundskin"] = "resource.uisounds.act1" if on else ""
     out["subtitles.fontsize"] = SUBTITLE_FONT_SIZE[v["subtitle_size"]]   # both apps: Kodi's player
     out.update(kodi_settings_video(v))
     return out
@@ -237,7 +242,7 @@ def kodi_settings_video(v):
 def addon_settings(app, v):
     hevc = v["direct_play_hevc"] == "on"
     av1 = v["direct_play_av1"] == "on"
-    if app in ("plex", "plexdv"):        # plexdv: Plex on CB1's Kodi (Dolby Vision experiment)
+    if app == "plex":
         codecs = ["allow_hevc"] * hevc + ["allow_vc1"] + ["allow_av1"] * av1
         return "script.plexmod", {
             "local_quality2": PLEX_QUALITY[v["quality"]],
@@ -246,7 +251,7 @@ def addon_settings(app, v):
             "allowed_codecs": json.dumps(codecs, separators=(",", ":")),
             "assume_resume": "true",               # Play on a started item resumes
         }
-    if app in ("jellyfin", "jellyfindv"):
+    if app == "jellyfin":
         return "plugin.video.jellycon", {
             "max_stream_bitrate": JELLYCON_BITRATE[v["quality"]],
             "force_transcode_h265": "false" if hevc else "true",
@@ -260,11 +265,9 @@ def reset(app):
     import shutil
     if subprocess.run(["pgrep", "-x", "kodi.bin"], capture_output=True).returncode == 0:
         sys.exit("Jellyfin, Plex or Kodi is open: close it first")
-    # also the folder of its Dolby Vision variant (on CB1's Kodi, Experimental Features),
-    # which shows under the same name while the DV kernel runs
-    for folder in (os.path.join(HOME, f".kodi-{app}"), os.path.join(HOME, f".kodi-{app}-dv")):
-        if os.path.lexists(folder):
-            shutil.rmtree(folder)
+    folder = os.path.join(HOME, f".kodi-{app}")
+    if os.path.lexists(folder):
+        shutil.rmtree(folder)
     print("done")
 
 

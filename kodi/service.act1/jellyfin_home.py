@@ -89,6 +89,16 @@ def content_path(query, media_type):
             f"&url={urllib.parse.quote(url, safe='')}")
 
 
+def nextup_path(library_id):
+    """JellyCon GET_CONTENT path for Jellyfin's Next Up of one library: per series being
+    watched, the next episode (the one left half-watched included), most recent first."""
+    url = ("/Shows/NextUp?userId={userid}&" +
+           urllib.parse.urlencode({"ParentId": library_id, "Fields": FIELDS, "ImageTypeLimit": 1,
+                                   "format": "json"}))
+    return (f"plugin://{JELLYCON}/?mode=GET_CONTENT&media_type=episodes"
+            f"&url={urllib.parse.quote(url, safe='')}")
+
+
 def api(server, token, path, timeout=10):
     """GET a Jellyfin API path (JSON)."""
     auth = (f'MediaBrowser Client="Act I", Device="{xbmc.getInfoLabel("System.FriendlyName") or "Act I"}", '
@@ -198,8 +208,18 @@ def publish():
                                                     media_type))
         home.setProperty(p + "latest", content_path({**base, "SortBy": latest_sort, "SortOrder": "Descending",
                                                      "Limit": 20}, media_type))
+        # library view bar filters (act1.filter): no 20-title limit as in JellyCon's own nodes
+        home.setProperty(p + "f.unwatched", content_path({**base, "IsPlayed": "false", "SortBy": "SortName",
+                                                          "SortOrder": "Ascending"}, media_type))
+        if ctype == "tvshows":      # series: Next Up (button "Next Up"); the series last added to
+            home.setProperty(p + "f.progress", nextup_path(v["Id"]))
+        else:
+            home.setProperty(p + "f.progress", content_path({**base, "Filters": "IsResumable", "SortBy": "DatePlayed",
+                                                             "SortOrder": "Descending"}, media_type))
+        home.setProperty(p + "f.recent", content_path({**base, "SortBy": latest_sort, "SortOrder": "Descending",
+                                                       "Limit": 100}, media_type))
     for i in range(n + 1, MAX_LIBS + 1):
-        for k in ("name", "type", "art", "browse", "latest"):
+        for k in ("name", "type", "art", "browse", "latest", "f.unwatched", "f.progress", "f.recent"):
             home.clearProperty(f"act1.lib.{i}.{k}")
     home.setProperty("act1.lib.count", str(n))
     home.setProperty("act1.home.ready", "1")
@@ -238,15 +258,19 @@ class RowStager:
         cfg = self.MODES.get(self.mode, self.MODES["fast"])
         self.START_DELAY, self.MIN_WAIT, self.PARALLEL = cfg["start"], cfg["min_wait"], cfg["parallel"]
         log(f"home rows: {self.mode} ({self.PARALLEL} at a time, start after {self.START_DELAY} s)")
-        self.autofocus = True       # move focus to the first loaded row (start, back from a row)
+        # move focus to the first loaded row when coming back to a row (set in tick()); not at
+        # start: the focus stays on Home in the sidebar (user, 2026-12-17)
+        self.autofocus = False
         self.in_rows = False
-        self.focus_req = None       # (row ID, position): focus there once that row has loaded
+        self.focus_req = None       # (row ID, position, ids): focus there once that row has loaded
+        self.rev = 1                # token in each row's path (act1.row.ID): a new one reloads it
         self.reset()
 
     def reset(self):
         for r in self.ROWS:
             self.home.clearProperty(f"act1.row.{r}")
             self.home.clearProperty(f"act1.row.{r}.done")
+        self.refresh_queue = []     # rows to reload in place (JellyCon reported a change)
         self.next = 0               # index in ROWS of the next row to switch on
         self.loading = {}           # row -> time it was switched on
         self.done, self.skipped = set(), set()
@@ -272,7 +296,8 @@ class RowStager:
             self.done.add(row)
             self.home.setProperty(f"act1.row.{row}.done", "1")
             if self.focus_req and self.focus_req[0] == row:
-                xbmc.executebuiltin(f"SetFocus({row},{self.focus_req[1]},absolute)")
+                pos = locate(row, *self.focus_req[1:])
+                xbmc.executebuiltin(f"SetFocus({row},{pos},absolute)")
                 self.focus_req, self.autofocus = None, False
         # Rows are hidden until loaded, so Kodi cannot give them the focus: move it to
         # the first row (from the top) with content, once the rows above it are done.
@@ -293,8 +318,26 @@ class RowStager:
             if row.startswith("31") and not self.home.getProperty(f"act1.lib.{int(row) - 3100}.latest"):
                 self.skipped.add(row)       # no such library
                 continue
-            self.home.setProperty(f"act1.row.{row}", "1")
+            self.home.setProperty(f"act1.row.{row}", str(self.rev))
             self.loading[row] = now
+        # reloads in place (refresh): a new token changes the row's path; .done cleared so the
+        # row stays on screen while Kodi loads it again
+        while len(self.loading) < self.PARALLEL and self.refresh_queue and self.next >= len(self.ROWS):
+            row = self.refresh_queue.pop(0)
+            self.done.discard(row)
+            self.home.clearProperty(f"act1.row.{row}.done")
+            self.home.setProperty(f"act1.row.{row}", str(self.rev))
+            self.loading[row] = now
+
+    def refresh(self, nav):
+        """Reload the rows already loaded, a few at a time, keeping the focus on the same
+        title (ChangeWatcher). Rows still being staged load fresh anyway."""
+        self.rev += 1
+        self.refresh_queue = [r for r in self.ROWS if r in self.done and r not in self.skipped]
+        cur = xbmc.getInfoLabel("System.CurrentControlId")
+        if cur in self.refresh_queue:
+            nav.remember(cur)
+            self.focus_req = (cur, nav.pos.get(cur, 0), nav.ident.get(cur))
 
 
 class LibraryPane:
@@ -306,17 +349,29 @@ class LibraryPane:
     def __init__(self, stager):
         self.home = xbmcgui.Window(10000)
         self.stager = stager
-        self.wanted, self.since, self.current = "", 0.0, ""
+        self.wanted, self.since, self.current, self.sel = "", 0.0, "", ""
+
+    def path_for(self, sel, flt):
+        """The library's path for the view bar filter flt (act1.filter; empty = All)."""
+        if sel and flt:
+            for n in range(1, MAX_LIBS + 1):
+                if self.home.getProperty(f"act1.lib.{n}.browse") == sel:
+                    return self.home.getProperty(f"act1.lib.{n}.f.{flt}") or sel
+        return sel
 
     def tick(self, now):
         if not xbmc.getCondVisibility("Window.IsActive(home)"):
             return
         if xbmc.getCondVisibility("Control.HasFocus(9000)"):
             sel = xbmc.getInfoLabel("Container(9000).ListItem.Property(browse)")
-            if sel != self.wanted:
-                self.wanted, self.since = sel, now
-                if sel != self.current:
-                    self.home.clearProperty("act1.pane.show")
+            if sel != self.sel:
+                self.sel = sel
+                self.home.clearProperty("act1.filter")      # another library: All again
+        path = self.path_for(self.sel, self.home.getProperty("act1.filter"))
+        if path != self.wanted:
+            self.wanted, self.since = path, now
+            if path != self.current:
+                self.home.clearProperty("act1.pane.show")
         if not self.wanted or self.wanted == self.current:
             if self.wanted and not self.home.getProperty("act1.pane.show"):
                 self.home.setProperty("act1.pane.show", "1")
@@ -836,6 +891,40 @@ class DetailPane:
         self.refocus_until = now + 1.0     # (the buttons appear a frame after the page)
 
 
+SEASON_NUMBER = re.compile(r"(?i)\bseason\s*0*(\d{1,2})\s*$")
+
+
+def season_label(label):
+    """"Game of Thrones Season 01" (a season folder Jellyfin could not number) -> "Season 1"."""
+    m = SEASON_NUMBER.search(label or "")
+    return f"Season {int(m.group(1))}" if m else label
+
+
+def season_posters(home, series_id):
+    """Posters of a series' numbered seasons as act1.sp.N (N = 1..40), for the skin
+    (Act1PosterArt). Jellyfin numbers a season folder only when its name minus the series
+    folder name is "Season NN": under "Game of Thrones (2011)", "Game of Thrones Season 01"
+    stays unnumbered and has no image, while the official Season 1 from the metadata has
+    one (and the same episodes). The skin shows that poster on the folder season."""
+    for n in range(1, 41):
+        home.clearProperty(f"act1.sp.{n}")
+    login = jellycon_login()
+    if not (login and series_id):
+        return
+    server, user_id, token = login
+    try:
+        seasons = api(server, token, f"/Shows/{series_id}/Seasons?userId={user_id}&Fields=ImageTags",
+                      timeout=5).get("Items", [])
+    except Exception as e:
+        log(f"season posters: {e!r}")
+        return
+    for s in seasons:
+        n, tag = s.get("IndexNumber"), (s.get("ImageTags") or {}).get("Primary")
+        if n and 1 <= n <= 40 and tag:
+            home.setProperty(f"act1.sp.{n}", f"{server}/Items/{s['Id']}/Images/Primary/0"
+                             f"?Format=original&Tag={tag}")
+
+
 class Navigator:
     """Series pages and Back, inside the home screen.
 
@@ -854,9 +943,12 @@ class Navigator:
         self.home = xbmcgui.Window(10000)
         self.stager = stager
         self.pos = {}               # list ID -> 0-based position remembered
+        self.ident = {}             # home row ID -> (item id, series id) of the title remembered
         self.focus_after = None     # (grid ID, position) once that grid has loaded
         self.parked = False
         self.stale = set()          # lists reloaded since they were left: restore position
+        self.rev = 0                # refresh token added to the grids' paths (wanted)
+        self.fresh_rev = -1         # the token of a Refresh button reload (no JellyCon cache)
 
     def prop(self, k):
         return self.home.getProperty(k)
@@ -871,7 +963,20 @@ class Navigator:
         return self.prop(f"act1.c.{gid}")
 
     def wanted(self, gid):
-        return self.prop(self.GRIDS[gid])
+        path = self.prop(self.GRIDS[gid])
+        # after a change reported by JellyCon, a new token makes the grid load again (refresh)
+        if path and self.rev and gid in ("4000", "4100", "4200"):
+            path += f"&act1r={self.rev}"
+            if self.rev == self.fresh_rev:      # Refresh button: skip JellyCon's list cache
+                path += "&use_cache=false"
+        return path
+
+    def refresh(self, fresh=False):
+        """Reload the grid on screen (the others when shown again), back at the same place.
+        fresh (the library's Refresh button): from the server, not from JellyCon's cache."""
+        self.rev += 1
+        if fresh:
+            self.fresh_rev = self.rev
 
     def ready(self, gid):
         return self.loaded(gid) and self.loaded(gid) == self.wanted(gid) and \
@@ -882,6 +987,9 @@ class Navigator:
             self.pos[lid] = max(0, int(xbmc.getInfoLabel(f"Container({lid}).CurrentItem") or 1) - 1)
         except ValueError:
             pass
+        if lid.startswith("30") or lid.startswith("31"):       # a home row: which title, too
+            self.ident[lid] = (xbmc.getInfoLabel(f"Container({lid}).ListItem.Property(id)"),
+                               xbmc.getInfoLabel(f"Container({lid}).ListItem.Property(series_id)"))
 
     def needed(self):
         src = self.prop("act1.detail.src")
@@ -911,7 +1019,7 @@ class Navigator:
             if self.prop(f"act1.row.{lid}.done") and not stale:
                 self.focus_after = (lid, None)
             else:
-                self.stager.focus_req = (lid, pos)
+                self.stager.focus_req = (lid, pos, self.ident.get(lid))
         else:
             xbmc.executebuiltin("SetFocus(9000)")
 
@@ -923,12 +1031,13 @@ class Navigator:
             self.setp("act1.series.path", path)
             self.setp("act1.series.title", xbmc.getInfoLabel(f"Container({src}).ListItem.Label"))
             self.setp("act1.series.src", src)
+            season_posters(self.home, xbmc.getInfoLabel(f"Container({src}).ListItem.Property(id)"))
             self.pos["4100"] = 0
             self.setp("act1.view", "seasons")
             self.focus_after = ("4100", 0)
         elif dbtype == "season":
             self.setp("act1.season.path", path)
-            self.setp("act1.season.title", xbmc.getInfoLabel(f"Container({src}).ListItem.Label"))
+            self.setp("act1.season.title", season_label(xbmc.getInfoLabel(f"Container({src}).ListItem.Label")))
             self.pos["4200"] = 0
             self.setp("act1.view", "episodes")
             self.focus_after = ("4200", 0)
@@ -983,6 +1092,10 @@ class Navigator:
         if self.prop("act1.back.req"):
             self.setp("act1.back.req", "")
             self.back()
+        if self.prop("act1.refresh.req"):       # library view bar: Refresh (never a server scan)
+            self.setp("act1.refresh.req", "")
+            log("Refresh: reloading the library list from the server")
+            self.refresh(fresh=True)
         if self.prop("act1.exit.req"):          # Back on the sidebar (skin: list 9000)
             self.setp("act1.exit.req", "")
             confirm_exit()
@@ -994,7 +1107,8 @@ class Navigator:
                 self.setp(f"act1.c.{gid}", self.wanted(gid))
                 # (not while typing a search: results reload under the search field)
                 if not self.focus_after and gid in self.pos and not self.prop("act1.detail") \
-                        and not xbmc.getCondVisibility("Control.HasFocus(9000) | Control.HasFocus(4300)"):
+                        and not xbmc.getCondVisibility("Control.HasFocus(9000) | Control.HasFocus(4300)"
+                                                       " | ControlGroup(4380).HasFocus | ControlGroup(4388).HasFocus"):
                     self.focus_after = (gid, self.pos[gid])
         if self.focus_after:
             fid, pos = self.focus_after[:2]
@@ -1008,6 +1122,95 @@ class Navigator:
                 self.focus_after = None
             elif now - self.focus_after[2] > 10:
                 self.focus_after = None
+
+
+class ListCast:
+    """Library list view (Skin.String act1.libview = list): the cast of the title under the
+    cursor, as act1.l.cast, asked for that title only once the cursor rests. The library
+    listing does not carry it: with People the listing of 391 films takes 3.6 s instead of
+    0.4 s (measured 2026-12-17)."""
+    SETTLE = 0.4
+
+    def __init__(self):
+        self.home = xbmcgui.Window(10000)
+        self.cur, self.since, self.cache = "", 0.0, {}
+
+    def tick(self, now):
+        if xbmc.getInfoLabel("Skin.String(act1.libview)") != "list":
+            return
+        item = xbmc.getInfoLabel("Container(4000).ListItem.Property(id)")
+        if item != self.cur:
+            self.cur, self.since = item, now
+            if item in self.cache:
+                self.home.setProperty("act1.l.cast", self.cache[item])
+            else:
+                self.home.clearProperty("act1.l.cast")
+            return
+        if not item or item in self.cache or now - self.since < self.SETTLE:
+            return
+        login = jellycon_login()
+        if not login:
+            return
+        server, user_id, token = login
+        try:
+            it = api(server, token, f"/Users/{user_id}/Items/{item}", timeout=4)
+        except Exception as e:
+            log(f"list cast: {e!r}")
+            self.cache[item] = ""
+            return
+        names = [p.get("Name") for p in it.get("People") or [] if p.get("Type") == "Actor" and p.get("Name")]
+        if len(self.cache) > 500:
+            self.cache.clear()
+        self.cache[item] = ", ".join(names[:8])
+        if item == xbmc.getInfoLabel("Container(4000).ListItem.Property(id)"):
+            self.home.setProperty("act1.l.cast", self.cache[item])
+
+
+class ChangeWatcher:
+    """JellyCon's "something changed" signal: the Home window property
+    plugin.video.jellycon-jellycon_widget_reload, set after a server notification (an item
+    added, a watched state) or when JellyCon's list cache finds newer data. Reload what the
+    home screen shows, in place: the rows (RowStager.refresh) and the grid (Navigator).
+    Not during playback or away from the home screen: everything reloads when it comes back.
+    Act I never asks the server to scan (the user's rule, 2026-12-17): it only shows changes."""
+    PROP = "plugin.video.jellycon-jellycon_widget_reload"
+    SETTLE = 1.0
+
+    def __init__(self, rows, nav):
+        self.rows, self.nav = rows, nav
+        self.home = xbmcgui.Window(10000)
+        self.seen = self.home.getProperty(self.PROP)
+        self.since = None
+
+    WARMUP = 10.0           # JellyCon's first checks right after start: the rows load fresh anyway
+
+    def tick(self, now):
+        value = self.home.getProperty(self.PROP)
+        if value != self.seen:
+            self.seen = value
+            self.since = now if value and now >= self.WARMUP else None
+        if self.since is None or now - self.since < self.SETTLE:
+            return
+        self.since = None
+        if xbmc.Player().isPlayingVideo() or not xbmc.getCondVisibility("Window.IsActive(home)"):
+            return
+        log("JellyCon reported a change: reloading the home rows and the grid shown")
+        self.rows.refresh(self.nav)
+        self.nav.refresh()
+
+
+def locate(lid, pos, ident=None):
+    """Where to put the focus in a home row that was reloaded (e.g. after playback): on the
+    same title, else on a title of the same series (Next Up: the next episode), else at the
+    old position. Continue Watching and Next Up change order: the title just played comes
+    first (user, 2026-12-17)."""
+    n = int(xbmc.getInfoLabel(f"Container({lid}).NumItems") or 0)
+    for key, value in zip(("id", "series_id"), ident or ()):
+        if value:
+            for k in range(n):
+                if xbmc.getInfoLabel(f"Container({lid}).ListItemAbsolute({k}).Property({key})") == value:
+                    return k
+    return min(pos, max(n - 1, 0))
 
 
 def search_shown():

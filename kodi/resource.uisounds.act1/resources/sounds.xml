@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Act I UI sounds (kodi/resource.uisounds.act1, made by tools/act1-ui-sounds): the same two
+     sounds as the Act I menu. Cursor keys and Back: move.wav; select: select.wav. Nothing else
+     (no notification, start-up or screenshot sounds). -->
+<sounds>
+  <actions>
+    <action><name>left</name><file>move.wav</file></action>
+    <action><name>right</name><file>move.wav</file></action>
+    <action><name>up</name><file>move.wav</file></action>
+    <action><name>down</name><file>move.wav</file></action>
+    <action><name>pageup</name><file>move.wav</file></action>
+    <action><name>pagedown</name><file>move.wav</file></action>
+    <action><name>select</name><file>select.wav</file></action>
+    <action><name>back</name><file>move.wav</file></action>
+    <action><name>parentdir</name><file>move.wav</file></action>
+    <action><name>previousmenu</name><file>move.wav</file></action>
+  </actions>
+  <windows>
+  </windows>
+</sounds>

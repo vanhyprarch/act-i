@@ -33,6 +33,7 @@ FocusScope {
     onVisibleChanged: if (visible) { cursor = 0; getProc.running = true; }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (k === Qt.Key_Up) cursor = Math.max(0, cursor - 1);
         else if (k === Qt.Key_Down) cursor = Math.min(apps.length - 1, cursor + 1);

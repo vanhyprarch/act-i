@@ -1,7 +1,7 @@
-// Act I — Settings → Device Settings → Experimental Features → Dolby Vision Settings
-// (shown while the VRR and Dolby Vision kernel is chosen): how CB1's Kodi plays Dolby
+// Act I — Settings → Multimedia Servers → Dolby Vision Settings: how CB1's Kodi plays Dolby
 // Vision and HDR10+ in Jellyfin, Plex and Kodi, and the TV's figures for the conversions.
-// Stored and applied by bin/act1-dv (act1-session writes it before each start of a DV app).
+// Stored and applied by bin/act1-dv (act1-session writes it before each start of Jellyfin,
+// Plex and Kodi).
 import QtQuick
 import Quickshell.Io
 
@@ -102,6 +102,7 @@ FocusScope {
     onVisibleChanged: if (visible) { cursor = 0; getProc.running = true; }
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (k === Qt.Key_Up) cursor = Math.max(0, cursor - 1);
         else if (k === Qt.Key_Down) cursor = Math.min(selectable.length - 1, cursor + 1);

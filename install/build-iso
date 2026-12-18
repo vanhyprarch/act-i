@@ -2,13 +2,15 @@
 # Act I — build the ISO: try Act I without installing it, or install it.
 #
 # Boot menu (UEFI; Ventoy-friendly):
-#   Try Act I                      the live system runs Act I on the TV (experimental
-#                                  CachyOS kernel); nothing is written to the disks,
-#                                  settings and pairings last until power off
-#   Try Act I (standard kernel)    the same with Arch's kernel
+#   Try Act I                      the live system runs Act I on the TV with Act I's kernel
+#                                  (LibreELEC x CB1: Dolby Vision, HDR10+, HDMI VRR; NVIDIA
+#                                  Turing and newer too): the test of a PC before installing;
+#                                  nothing is written to the disks, settings and pairings last
+#                                  until power off
+#   Try Act I (standard kernel)    the same with Arch's kernel (Act I's rescue kernel)
 #   Install Act I                  console installer (act1-install), offline
 # The ISO contains:
-#   the live system      Arch "releng" + every Act I package (Intel and AMD), the
+#   the live system      Arch "releng" + every Act I package (Intel, AMD, NVIDIA), the
 #                        live user "act1" set up by install/act1-setup, YouTube
 #                        (Flatpak VacuumTube + runtimes), Kodi add-ons (zips)
 #   /root/act1           this repository's last commit as one clean commit (author ActI,
@@ -63,11 +65,12 @@ sed -i "s/^airootfs_image_tool_options=.*/airootfs_image_tool_options=('-comp' '
 # mkarchiso copies airootfs without file modes: executables are listed here.
 sed -i 's|^  \["/usr/local/bin/livecd-sound"\]="0:0:755"|&\n  ["/root/act1-start"]="0:0:755"\n  ["/usr/local/bin/act1-install"]="0:0:755"\n  ["/usr/local/bin/act1-live-login"]="0:0:755"\n  ["/usr/local/lib/act1-live/build"]="0:0:755"|' profiledef.sh
 
-# Live system packages: releng's + every Act I package, from the offline repository
-# first (exact tested versions, Act I's kodi-gles, the CachyOS kernel).
+# Live system packages: releng's + every Act I package (the NVIDIA set too: its driver loads
+# only on a supported NVIDIA GPU), from the offline repository first (exact tested versions,
+# Act I's kernel and Kodi, the NVIDIA set, held versions).
 grep -hvE '^\s*(#|$)' "$here"/packages*.txt >>packages.x86_64
 sort -u -o packages.x86_64 packages.x86_64
-sed -i -e 's/^Architecture = auto/Architecture = x86_64 x86_64_v3/' \
+sed -i -e 's/^Architecture = auto/Architecture = x86_64/' \
        -e "s|^\[core\]|[act1]\nSigLevel = Optional TrustAll\nServer = file://$out/repo\n\n[core]|" pacman.conf
 
 A=airootfs
@@ -83,7 +86,7 @@ cp "$out/flatpak.tar" "$A/root/act1-flatpak.tar"
 # set-up below merges them into one initramfs-linux.img for every boot entry
 # (install/act1-initramfs-combine: Ventoy's normal mode can only serve one).
 cp "$here/act1-initramfs-combine" "$A/usr/local/lib/act1-live/combine-initramfs"
-for k in linux linux-cachyos-rc; do
+for k in linux linux-act1-dv; do
     cat >"$A/etc/mkinitcpio.d/$k.preset" <<EOF
 ALL_kver='/boot/vmlinuz-$k'
 PRESETS=('default')
@@ -122,7 +125,7 @@ bash /root/act1/install/act1-setup $LIVE_USER /home/.act1-live
 systemctl disable NetworkManager.service >/dev/null 2>&1 || true
 # One initramfs with the modules of both kernels (mkinitcpio has already run: its
 # pacman hook sorts before this one)
-python3 /usr/local/lib/act1-live/combine-initramfs /boot/initramfs-linux.img /boot/initramfs-linux-cachyos-rc.img
+python3 /usr/local/lib/act1-live/combine-initramfs /boot/initramfs-linux.img /boot/initramfs-linux-act1-dv.img
 rm -rf /usr/local/lib/act1-live
 EOF
 cat >"$A/usr/local/bin/act1-live-login" <<EOF
@@ -157,7 +160,7 @@ rm -f "$E"/02-archiso-speech-linux.conf
 cat >"$E/00-act1-try.conf" <<'EOF'
 title    Try Act I
 sort-key 00
-linux    /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux-cachyos-rc
+linux    /%INSTALL_DIR%/boot/%ARCH%/vmlinuz-linux-act1-dv
 initrd   /%INSTALL_DIR%/boot/%ARCH%/initramfs-linux.img
 options  archisobasedir=%INSTALL_DIR% archisosearchuuid=%ARCHISO_UUID% act1.live cow_spacesize=4G zswap.enabled=0
 EOF

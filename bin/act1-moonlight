@@ -4,14 +4,36 @@
 dir="$HOME/.local/state/act1/moonlight-logs"
 mkdir -p "$dir"
 ls -1t "$dir"/moonlight-*.log 2>/dev/null | tail -n +10 | xargs -r rm -f
-# Always on bare KMS from act1-session (no compositor): Moonlight picks Qt EGLFS
-# + SDL KMSDRM and the DRM renderer for HDR. "--kms" is accepted and ignored
-# (older callers).
-[[ "${1:-}" == "--kms" ]] && shift
+# Two ways to run (act1-ctl picks by GPU):
+#   --kms       Intel / AMD: on bare KMS from act1-session (no compositor), Qt EGLFS + SDL KMSDRM
+#               and Moonlight's DRM renderer: zero-copy VAAPI -> display plane, HDR metadata set
+#               on the connector and cleared again when the stream ends.
+#   --hyprland  NVIDIA: a fullscreen window inside the menu's Hyprland. On KMS the DRM renderer
+#               cannot put NVIDIA's frames on a plane: Moonlight ends on CUDA + SDL (no HDR) or on
+#               Vulkan with VK_KHR_display, whose swapchain queue added a visible delay (GS65,
+#               2026-12-18). Inside Hyprland: Vulkan (libplacebo), HEVC Main 10 by Vulkan Video, no
+#               extra delay, and Hyprland switches the TV to HDR for the fullscreen window
+#               (config/hypr/hyprland.lua: Moonlight windows are always fullscreen).
+mode=kms
+case "${1:-}" in
+    --kms) shift ;;
+    --hyprland) mode=hyprland; shift ;;
+esac
+here="$(dirname "$(readlink -f "$0")")"
+log="$dir/moonlight-$(date +%Y%m%d-%H%M%S)-$mode.log"
+if [[ $mode == hyprland ]]; then
+    "$here/act1-audio" moonlight >/dev/null 2>&1   # channels chosen in the menu
+    # Let Hyprland switch the TV to HDR while Moonlight runs: it does so only for a fullscreen
+    # window that presents HDR, i.e. when Moonlight's own "Enable HDR" is on and the TV supports
+    # it (Act I keeps the automatic switch off otherwise: bin/act1-hdr-auto)
+    "$here/act1-hdr-auto" on
+    moonlight "$@" >"$log" 2>&1
+    rc=$?
+    "$here/act1-hdr-auto" off
+    exit $rc
+fi
 unset WAYLAND_DISPLAY DISPLAY
-# Hide Vulkan from Moonlight so it uses its DRM renderer: zero-copy
-# VAAPI -> display plane, HDR metadata set on the connector and, unlike
-# libplacebo on VK_KHR_display, cleared again when the stream ends.
+# Hide Vulkan from Moonlight so it uses its DRM renderer (above).
 export VK_LOADER_DRIVERS_DISABLE='*'
 # Moonlight's UI is laid out for ~1080p; on a 4K TV scale it up (the
 # stream itself is unaffected). MOONLIGHT_UI_SCALE in act1.conf.
@@ -25,7 +47,6 @@ export QT_SCALE_FACTOR="$MOONLIGHT_UI_SCALE"
 # Settings → Device Settings → Video: a mode chosen by hand with "Apply to Multimedia
 # Servers and Moonlight" on → Moonlight's screen uses it (Qt EGLFS KMS config; the
 # stream keeps the display mode). Otherwise the TV's preferred mode, as always.
-here="$(dirname "$(readlink -f "$0")")"
 fixed=$(python3 - "$HOME/.config/act1/settings.conf" <<'PY'
 import re, sys
 s = dict(l.strip().split("=", 1) for l in open(sys.argv[1]) if "=" in l) if __import__("os").path.exists(sys.argv[1]) else {}
@@ -42,4 +63,4 @@ if [[ -n "$fixed" ]]; then
     export QT_QPA_EGLFS_KMS_CONFIG="$cfg"
 fi
 "$here/act1-audio" moonlight >/dev/null 2>&1   # channels chosen in the menu
-exec moonlight "$@" >"$dir/moonlight-$(date +%Y%m%d-%H%M%S)-kms.log" 2>&1
+exec moonlight "$@" >"$log" 2>&1

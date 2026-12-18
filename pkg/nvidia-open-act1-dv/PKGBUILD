@@ -1,0 +1,120 @@
+# Act I — NVIDIA open GPU kernel modules (Turing and newer) for Act I's kernel, linux-act1-dv.
+# NVIDIA's open-gpu-kernel-modules 620.73.04 at the commit LibreELEC x CB1 R2.2.0 pins, with
+# CB1's 22 patches (deep colour, Dolby Vision, HDR10+, LLDV, 4:2:2 12-bit, ... signalling for
+# CB1's Kodi), built entirely from source (no prebuilt nv-*-kernel.o_binary) for
+# 7.4.0-rc4-4-act1-dv only. The userspace must be the same driver version: Arch's nvidia-utils
+# 620.73.04 (proprietary, installed only on NVIDIA PCs). See README.md.
+# Based on Arch's nvidia-open PKGBUILD (Sven-Hendrik Haase, Peter Jung) and CB1's
+# packages/graphics/nvidia-open-kernel-modules/package.mk.
+
+pkgname=nvidia-open-act1-dv
+pkgver=620.73.04
+pkgrel=2
+pkgdesc="NVIDIA open kernel modules (Turing and newer) for linux-act1-dv, with LibreELEC x CB1's HDR and Dolby Vision patches"
+arch=('x86_64')
+url="https://github.com/NVIDIA/open-gpu-kernel-modules"
+license=('MIT OR GPL-2.0-only')
+_commit=a4b95f6a2db0bba10ccaccef79190a3c18dcf14a   # CB1 R2.2.0's PKG_COMMIT (NVIDIA_VERSION 620.73.04)
+_kernpkg=7.4rc4-4                                  # linux-act1-dv package version
+_kernver=7.4.0-rc4-4-act1-dv                       # its kernel release
+# The headers are not in a repository: install the built package into the clean chroot,
+# makechrootpkg -I linux-act1-dv-headers-7.4rc4-4-x86_64.pkg.tar.zst
+makedepends=("linux-act1-dv-headers=$_kernpkg")
+options=('!strip' '!debug')   # debug info is stripped below, the kernel way (--strip-debug)
+
+# CB1's patches (packages/graphics/nvidia-open-kernel-modules/patches/*.patch, LC_ALL=C order;
+# LibreELEC applies the top-level ones to every version, patches/615.78.08/ only to 615.78.08).
+_patches=(
+  nvidia-open-kernel-modules-9000-drm-max-bpc.patch
+  nvidia-open-kernel-modules-9002-nvkms-integer-rate-twins-of-1000-1001-timings.patch
+  nvidia-open-kernel-modules-9003-dv-v1-legacy.patch
+  nvidia-open-kernel-modules-9004-native-static-hdr-depth.patch
+  nvidia-open-kernel-modules-9005-hdr10plus-commit-transport.patch
+  nvidia-open-kernel-modules-9006-infoframe-wire-length.patch
+  nvidia-open-kernel-modules-9007-player-led-lab.patch
+  nvidia-open-kernel-modules-9008-player-led-422-12.patch
+  nvidia-open-kernel-modules-9009-native-lldv-rgb16.patch
+  nvidia-open-kernel-modules-9010-native-lldv-formats.patch
+  nvidia-open-kernel-modules-9011-tv-led-carrier-ownership.patch
+  nvidia-open-kernel-modules-9012-native-output-bpc-readback.patch
+  nvidia-open-kernel-modules-9013-hdr10plus-retire-inherited-frame.patch
+  nvidia-open-kernel-modules-9014-lldv-rounded-cta-clock.patch
+  nvidia-open-kernel-modules-9015-lldv-packed-neutral-plane.patch
+  nvidia-open-kernel-modules-9016-native-hdr10-422-12.patch
+  nvidia-open-kernel-modules-9017-native-sdr-ycbcr.patch
+  nvidia-open-kernel-modules-9018-displayport-hdr10-link-check.patch
+  nvidia-open-kernel-modules-9019-rtx5090-cp-flip-deadlock.patch
+  nvidia-open-kernel-modules-9020-tv-led-fixed-refresh.patch
+  nvidia-open-kernel-modules-9021-tv-led-underscan.patch
+  nvidia-open-kernel-modules-9022-lldv-effective-plane-opacity.patch
+)
+source=(
+  "open-gpu-kernel-modules-$_commit.tar.gz::https://github.com/NVIDIA/open-gpu-kernel-modules/archive/$_commit.tar.gz"
+  "${_patches[@]}"
+)
+sha256sums=(
+  'ffe12eaa1f5f316d9af8f0c3995ddc45d2ae598a250df920c9d1b37f116028c4'
+  '9bc3e372490ad92e975d66f608f69b7ff3c5c97654dc407e02cc9bc0bb67a567'
+  'af308523ee0919f1e731f123c6fd06320e740fa924be02579fb26d03f8ae5384'
+  '59c8aa2fb2b7621f7db2a7b8e92c8eb2c98e0cb9511d40337ff76f56932071bd'
+  'dc661be7c714d8a9f1c6da8cd226135eb502fd40b31d7affe5d85ece5c04bff7'
+  '155f6348daa41431ce0ab436d6003a5c8f5f5216fcdc69afab6c8413d58c4f7a'
+  '429dc7426e4a97bac5a35bc0c211b6bda19f8f10a881937132099105e6d70490'
+  '916438281285be0a23498296de035a69778af1075c42b7a8427e22cb8d45cfb4'
+  '9d72ac5bb335e538764f7bea4ae92ecd453a4858440afc334643d184626148af'
+  '2bbd2260e739d4219c9f41796bb0fd58e5122921e2c17e182900cc7c363f4d78'
+  'afaef59b0b693fc01540b7504c6921078959a27050274caa0264ad8bb774be15'
+  '80b22b516b8e8f6e5aa083c24518d19314dfafd04a135397b0acbf0ad29fc3e0'
+  'a0c2d829b9911e7af2a159cf69661c741110e8d8e8d50e4eedaddfb9b183f566'
+  'd0ada361dacf058c05af7318a424d427f76545a659c119e2e335d09911f0fec0'
+  '12a9252185287548cdc21b3dcd200a2bed1df3bbe5024442ce27821a993a3712'
+  'a663b2e1f8fcc8bc330cbf1694e5186cccd22b5f2eb4c9a24752bea9c9a0b7aa'
+  '91c71a3486ae3965dfb740eb999515ad4574fb59db36aae1e093e3ec8e418701'
+  '410c12f565dddbe2b6a01651e490d4c32a95b9064dec9d201cf1d7edbe851e9b'
+  '90e954edbe98f8f3d71361f5b87e322aa4751fd4719da14a0abd88050414aa99'
+  'c0497b4332c8622cbe3984de4efe45d0b4383d893d30e9e14cb407de45b735f7'
+  '69092679b6aa8d9b27752b1d39010db788847075cf5b33b82229630824c78f56'
+  '08c05881e4c1c2aa72708bd8a1ecddedc34e3a3fd8a4244099351569a5dc1304'
+  '7540fa0c4c33e807dd81534225c5c2d962c83e4d429d961c9ee1a9e6bf1dac6e'
+)
+
+_src=open-gpu-kernel-modules-$_commit
+
+prepare() {
+  cd "$_src"
+  local p
+  for p in "${_patches[@]}"; do
+    echo "Applying $p"
+    patch --batch --forward --fuzz=0 -p1 < "../$p"
+  done
+  # As CB1: the in-kernel client and the source-built NVKMS share one interface layout,
+  # and CB1's own NVKMS headers are visible to the kernel interface layer.
+  cp src/nvidia-modeset/kapi/interface/nvkms-kapi.h kernel-open/common/inc/
+  cp src/common/inc/nvkms-cb1-hdr.h src/common/inc/nvkms-dv-vsif.h \
+     src/common/inc/nvkms-lldv-formats.h kernel-open/common/inc/
+}
+
+build() {
+  cd "$_src"
+  local kdir=/usr/lib/modules/$_kernver/build
+  [[ $(<"$kdir/version") == "$_kernver" ]]
+  # The OS-agnostic cores (src/nvidia, src/nvidia-modeset) and the kernel modules are built
+  # with the kernel's own compiler and flags, never makepkg's user-space ones (as CB1 does).
+  unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS RUSTFLAGS
+  make modules SYSSRC="$kdir" SYSOUT="$kdir" TARGET_ARCH=x86_64 ARCH=x86_64
+}
+
+package() {
+  depends=("linux-act1-dv=$_kernpkg" "nvidia-utils=$pkgver")
+  provides=('NVIDIA-MODULE')   # Arch's nvidia-open-dkms conflicts with it: no second copy built for this kernel
+
+  cd "$_src"
+  local dir="$pkgdir/usr/lib/modules/$_kernver/extramodules"
+  install -Dt "$dir" -m644 kernel-open/nvidia.ko kernel-open/nvidia-modeset.ko \
+    kernel-open/nvidia-drm.ko kernel-open/nvidia-uvm.ko
+  strip --strip-debug "$dir"/*.ko
+  # compressed like the kernel's own modules (one zstd file each, as Arch's nvidia-open)
+  zstd --rm -q -19 "$dir"/*.ko
+
+  install -Dm644 COPYING "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

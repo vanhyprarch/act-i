@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Act I — Moonlight tile: Hyprland exits and act1-session runs Moonlight directly
-# on KMS (no compositor), like Kodi. (The old "Moonlight as a window inside
-# Hyprland" mode was removed on 2026-12-01: unused, and it had crashed.)
+# on KMS (no compositor), like Kodi. On NVIDIA it runs as a fullscreen window inside
+# Hyprland instead (bin/act1-ctl, bin/act1-moonlight; the window mode removed on
+# 2026-12-01 had crashed with Intel's Mesa, not with NVIDIA's driver).
 here=$(dirname "$(readlink -f "$0")")
 exec "$here/act1-ctl" moonlight

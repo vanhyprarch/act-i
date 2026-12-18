@@ -282,24 +282,25 @@ def snapshot(version_from):
         f.write("\n".join(lines) + "\n")
 
 
-def x86_64_v3():
-    flags = set()
-    try:
-        for line in open("/proc/cpuinfo"):
-            if line.startswith("flags"):
-                flags = set(line.split(":", 1)[1].split())
-                break
-    except OSError:
-        pass
-    return {"avx2", "bmi2", "fma"} <= flags
+def nvidia_turing():
+    """An NVIDIA display device of the Turing family or newer (the rule of bin/act1-hw NVIDIA):
+    then the release's NVIDIA set (install/packages-nvidia.txt) belongs on this box."""
+    for dev in glob.glob("/sys/bus/pci/devices/*"):
+        try:
+            vendor = open(f"{dev}/vendor").read().strip()
+            cls = open(f"{dev}/class").read().strip()
+            device = int(open(f"{dev}/device").read().strip(), 16)
+        except (OSError, ValueError):
+            continue
+        if vendor == "0x10de" and cls.startswith("0x03") and device >= 0x1E00:
+            return True
+    return False
 
 
 def missing_packages(wanted, pconf):
     """The release's listed packages that are not installed here (and are in its repository)."""
     new = []
     for p in wanted:
-        if p == "linux-cachyos-rc" and not x86_64_v3():
-            continue
         if subprocess.run(["pacman", "-Q", p], capture_output=True).returncode == 0:
             continue
         if subprocess.run(["pacman", "--config", pconf, "-Si", p], capture_output=True).returncode == 0:
@@ -380,8 +381,9 @@ Server = file://{pkgdir}
     run("pacman", "--config", pconf, "-Su", "--noconfirm")
     # packages new in this release (e.g. the Dolby Vision kernel and Kodi): -Su only upgrades
     # what is installed, so install what the release lists (install/packages.txt) and this box
-    # lacks; the CachyOS kernel only on CPUs that run it, as the installer does
-    new = missing_packages(man.get("install", []), pconf)
+    # lacks
+    wanted = man.get("install", []) + (man.get("install_nvidia", []) if nvidia_turing() else [])
+    new = missing_packages(wanted, pconf)
     if new:
         log("new packages: " + " ".join(new))
         run("pacman", "--config", pconf, "-S", "--needed", "--noconfirm", *new)

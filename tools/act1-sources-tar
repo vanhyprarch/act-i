@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Act I — the GPL source archive of the packages Act I builds itself (a release asset).
+
+    act1-sources-tar REPO COMMIT OUT.tar NAME PKG... --search DIR...
+
+Recipes come from `git archive COMMIT pkg/<PKG>`; every remote source of each PKGBUILD is looked
+up by its local file name in DIR/<PKG>/ and DIR/ (e.g. lab/build and lab/distfiles), checked
+against the recipe's sha256sums and stored once under NAME/sources/. NAME/MANIFEST lists every
+file (path, sha256, origin, package); NAME/README.txt says how to rebuild. Files are owned by
+root with the commit's time. Check the result offline, per package: copy recipes/<PKG> and the
+sources into a folder, then `unshare --net --map-current-user makepkg --verifysource`.
+Used for act1-sources-build-pc-2026.12-beta.tar (2026-12-18, the build PC's packages) and for the
+release asset act1-sources-VERSION.tar (every package Act I builds itself; tools/act1-release
+--sources attaches it), e.g.:
+    act1-sources-tar ~/act1 HEAD act1-sources-2026.12-beta.tar act1-sources-2026.12-beta \
+        linux-act1-dv kodi-act1-dv nvidia-open-act1-dv libva-nvidia-driver-act1 egl-gbm-act1 \
+        python-bscpylgtv --search <the build PC's archive>/sources ~/act1-build/pkgs-src
+"""
+import hashlib, io, os, shutil, subprocess, sys, tarfile, tempfile
+
+args = sys.argv[1:]
+i = args.index("--search")
+repo, commit, out, name, pkgs, search = args[0], args[1], args[2], args[3], args[4:i], args[i + 1:]
+stage = tempfile.mkdtemp(prefix=".act1-src-", dir=os.path.dirname(os.path.abspath(out)))
+top = os.path.join(stage, name)
+os.makedirs(os.path.join(top, "sources"))
+manifest = []  # (path, sha256, origin, used by)
+sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+ctime = int(subprocess.run(["git", "-C", repo, "show", "-s", "--format=%ct", commit],
+                           capture_output=True, text=True, check=True).stdout)
+short = subprocess.run(["git", "-C", repo, "rev-parse", "--short", commit],
+                       capture_output=True, text=True, check=True).stdout.strip()
+stored = {}
+for pkg in pkgs:
+    ar = subprocess.run(["git", "-C", repo, "archive", "--format=tar", commit, f"pkg/{pkg}"],
+                        capture_output=True, check=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(ar)) as t:
+        t.extractall(os.path.join(top, "recipes-tmp"), filter="data")
+    shutil.move(os.path.join(top, "recipes-tmp", "pkg", pkg), os.path.join(top, "recipes", pkg))
+    shutil.rmtree(os.path.join(top, "recipes-tmp"))
+    rdir = os.path.join(top, "recipes", pkg)
+    info = subprocess.run(["makepkg", "--printsrcinfo"], cwd=rdir, capture_output=True,
+                          text=True, check=True).stdout
+    srcs = [l.split(" = ", 1)[1] for l in info.splitlines() if l.strip().startswith("source = ")]
+    sums = [l.split(" = ", 1)[1] for l in info.splitlines() if l.strip().startswith("sha256sums = ")]
+    assert len(srcs) == len(sums), pkg
+    for src, want in zip(srcs, sums):
+        local, url = (src.split("::", 1) if "::" in src else (os.path.basename(src), src))
+        if "://" not in url:
+            p = os.path.join(rdir, local)
+            assert sha(p) == want, (pkg, local)
+            manifest.append((f"recipes/{pkg}/{local}", want, f"Act I repository {short}, pkg/{pkg}", pkg))
+            continue
+        if local in stored:
+            assert stored[local][0] == want, local
+            stored[local][2].append(pkg)
+            continue
+        found = None
+        for d in [os.path.join(s, pkg) for s in search] + search:
+            p = os.path.join(d, local)
+            if os.path.isfile(p) and sha(p) == want:
+                found = p; break
+        if not found:
+            sys.exit(f"missing source for {pkg}: {local} ({url})")
+        shutil.copyfile(found, os.path.join(top, "sources", local))
+        stored[local] = (want, url, [pkg])
+    for dp, _, fs in os.walk(rdir):
+        for f in fs:
+            rel = os.path.relpath(os.path.join(dp, f), top)
+            if not any(m[0] == rel for m in manifest):
+                manifest.append((rel, sha(os.path.join(dp, f)), f"Act I repository {short}, pkg/{pkg}", pkg))
+for local, (want, url, users) in stored.items():
+    manifest.append((f"sources/{local}", want, url, ", ".join(users)))
+manifest.sort()
+
+readme = f"""Act I: source code of the packages Act I builds itself ({name})
+
+Recipes: recipes/<package>/, the PKGBUILD and the patches of Act I's repository at commit
+{short}. Sources: sources/, each archive exactly as the PKGBUILD downloads it (same file name,
+same sha256). MANIFEST: every file, its sha256, its origin and the package that uses it.
+
+Packages: {", ".join(pkgs)}.
+
+To rebuild one package on Arch Linux: copy recipes/<package>/ to a folder without spaces in its
+path, copy into it the files of sources/ that its PKGBUILD names, then run makepkg (Act I builds
+in a devtools clean chroot: makechrootpkg -c -r <chroot>). nvidia-open-act1-dv also needs the
+linux-act1-dv-headers package built from recipes/linux-act1-dv (makechrootpkg -I <it>).
+Licences: the licence of each component is in its source archive; see also the package
+licences installed under /usr/share/licenses/<package>. NVIDIA's proprietary userspace
+(Arch's nvidia-utils) is not part of this archive.
+"""
+open(os.path.join(top, "README.txt"), "w").write(readme)
+with open(os.path.join(top, "MANIFEST"), "w") as m:
+    m.write("# path\tsha256\torigin\tused by\n")
+    for row in manifest:
+        m.write("\t".join(row) + "\n")
+
+def norm(ti):
+    ti.uid = ti.gid = 0; ti.uname = ti.gname = ""; ti.mtime = ctime
+    ti.mode = 0o755 if ti.isdir() or ti.mode & 0o111 else 0o644
+    return ti
+with tarfile.open(out, "w", format=tarfile.PAX_FORMAT) as t:
+    for dp, ds, fs in sorted(os.walk(top)):
+        ds.sort()
+        t.add(dp, arcname=os.path.relpath(dp, stage), recursive=False, filter=norm)
+        for f in sorted(fs):
+            p = os.path.join(dp, f)
+            t.add(p, arcname=os.path.relpath(p, stage), filter=norm)
+shutil.rmtree(stage)
+print(f"{out}: {len(manifest)} files in MANIFEST, {len(stored)} source archives")

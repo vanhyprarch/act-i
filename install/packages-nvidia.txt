@@ -1,0 +1,14 @@
+# Act I — NVIDIA graphics (experimental; Turing and newer: GeForce GTX 16 / RTX 20 and later).
+# Installed only on PCs with such an NVIDIA display device (bin/act1-hw NVIDIA = turing):
+# LibreELEC x CB1's NVIDIA stack built for Act I's kernel (pkg/nvidia-open-act1-dv,
+# pkg/egl-gbm-act1, pkg/libva-nvidia-driver-act1) and NVIDIA's proprietary userspace from Arch,
+# held at CB1's driver version 620.73.04 (the modules need exactly that version: IgnorePkg in
+# config/pacman/README.md; the package comes from the Arch Linux Archive, ~/act1-build/extra).
+nvidia-utils
+nvidia-open-act1-dv
+# Arch's open modules for Arch's kernel (the rescue entry), same driver version, built by Arch for
+# linux 7.3.6.arch1-1 (Arch Linux Archive, ~/act1-build/extra): the rescue kernel gets a picture on
+# NVIDIA too (no CB1 patches: no Dolby Vision there). Tested on the GS65, 2026-12-18.
+nvidia-open
+egl-gbm-act1
+libva-nvidia-driver-act1

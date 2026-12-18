@@ -1,0 +1,15 @@
+Subject: [PATCH] Include the inserted checksum in the native HDMI packet length
+
+diff --git a/src/nvidia-modeset/src/nvkms-evo1.c b/src/nvidia-modeset/src/nvkms-evo1.c
+index 93f322b..0b50ba9 100644
+--- a/src/nvidia-modeset/src/nvkms-evo1.c
++++ b/src/nvidia-modeset/src/nvkms-evo1.c
+@@ -232,7 +232,7 @@ void nvEvo1SendHdmiInfoFrame(const NVDispEvoRec *pDispEvo,
+                                 head,
+                                 hdmiLibType,
+                                 hdmiLibTransmitCtrl,
+-                                infoframeSize,
++                                infoframeSize + (needChecksum ? sizeof(checksum) : 0),
+                                 infoframe);
+ 
+     if (ret != NVHDMIPKT_SUCCESS) {

@@ -1,6 +1,7 @@
 -- Act I — Hyprland configuration (Hyprland 0.57, Lua config)
 -- Hyprland hosts the Quickshell menu and the Flatpak apps (YouTube, apps added
--- from Flathub). Kodi and Moonlight run outside it, directly on KMS.
+-- from Flathub). Kodi and Moonlight run outside it, directly on KMS (Moonlight on
+-- NVIDIA: a fullscreen window in here, see the act1-moonlight window rule).
 -- Kodi runs outside Hyprland, directly on KMS/GBM (see act1-session).
 
 ---- MONITOR ----
@@ -124,6 +125,16 @@ hl.window_rule({
     name    = "act1-webapps-cinema",
     match   = { class = "act1-webapp" },
     content = "video",
+})
+
+-- Moonlight inside Hyprland (NVIDIA only: bin/act1-moonlight --hyprland; on Intel / AMD it runs
+-- on KMS): every Moonlight window fullscreen — the stream opens a window of its own, and
+-- Hyprland switches the TV to HDR only for a fullscreen window. "game" for the TV's game mode.
+hl.window_rule({
+    name       = "act1-moonlight",
+    match      = { class = "com.moonlight_stream.Moonlight" },
+    fullscreen = true,
+    content    = "game",
 })
 
 ---- APPS: hold Esc for 2 s = close the app on screen, back to the Act I menu ----

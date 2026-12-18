@@ -1,7 +1,7 @@
 // Act I — main menu (Quickshell 0.3)
 // Full-screen layer surface. Pages: home (app tiles Jellyfin / Plex / Moonlight +
 // settings + power buttons), Settings → Device Settings (Bluetooth
-// controllers, video, audio, network, system time, experimental features) and Multimedia Servers. Keyboard driven.
+// controllers, video, audio, network, system time) and Multimedia Servers (with Dolby Vision Settings). Keyboard driven.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -25,7 +25,7 @@ ShellRoot {
     // No "Starting…" / "Shutting down…" lines under the home (user): the status line
     // only reports failures.
     function launch(key) {
-        if (["jellyfin", "plex", "kodi", "jellyfindv", "plexdv", "kodidv"].includes(key)) {
+        if (["jellyfin", "plex", "kodi"].includes(key)) {
             kodi.command = ["act1-ctl", "kodi", key];
             kodi.running = true;
         } else if (key === "add") {
@@ -179,7 +179,7 @@ ShellRoot {
                 { key: "apps", icon: "apps", title: "Apps",
                   subtitle: "Reorder, hide, remove and update apps; optional HDR" },
                 { key: "device", icon: "devices", title: "Device Settings",
-                  subtitle: "Bluetooth, video, audio, network, keyboard, time, kernel" },
+                  subtitle: "Bluetooth, video, audio, network, keyboard, time" },
                 { key: "media", icon: "video_library", title: "Multimedia Servers",
                   subtitle: "Playback settings for Jellyfin, Plex and Kodi" },
                 { key: "update", icon: "system_update", title: "Update",
@@ -205,9 +205,7 @@ ShellRoot {
                 { key: "keyboard", icon: "keyboard", title: "Keyboard",
                   subtitle: "Layout of the keyboards (Italian, English, German…)" },
                 { key: "time", icon: "schedule", title: "System Time",
-                  subtitle: "Time zone (the clock is set automatically)" },
-                { key: "kernel", icon: "science", title: "Experimental Features",
-                  subtitle: "Newer Linux kernels: HDMI VRR, Dolby Vision" }
+                  subtitle: "Time zone (the clock is set automatically)" }
             ]
             onBack: root.page = "settings"
             onOpen: key => root.page = key
@@ -217,6 +215,7 @@ ShellRoot {
             visible: root.page === "media"
             focus: visible
             onBack: root.page = "settings"
+            onOpenPage: name => root.page = name
         }
         UpdatePage {
             anchors.fill: parent
@@ -285,18 +284,11 @@ ShellRoot {
             focus: visible
             onBack: root.page = "device"
         }
-        KernelPage {
-            anchors.fill: parent
-            visible: root.page === "kernel"
-            focus: visible
-            onBack: root.page = "device"
-            onOpenPage: name => root.page = name
-        }
         DvSettingsPage {
             anchors.fill: parent
             visible: root.page === "dvsettings"
             focus: visible
-            onBack: root.page = "kernel"
+            onBack: root.page = "media"
         }
       }
     }

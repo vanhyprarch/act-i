@@ -202,6 +202,7 @@ FocusScope {
     onRowsChanged: if (mode !== "reorder") Qt.callLater(() => { list.contentY = viewY; follow(); })
 
     Keys.onPressed: event => {
+        Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         if (mode === "reorder" && reorderKey(event.key)) { event.accepted = true; return; }
         if (event.key === Qt.Key_Up) cursor = Math.max(0, cursor - 1);
         else if (event.key === Qt.Key_Down) cursor = Math.min(rows.length - 1, cursor + 1);

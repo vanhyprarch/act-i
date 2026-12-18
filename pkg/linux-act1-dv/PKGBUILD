@@ -1,5 +1,5 @@
 # Act I — experimental kernel for native Dolby Vision (Settings → Experimental Features).
-# Linux 7.4-rc4, the kernel of LibreELEC x CB1 R2.1.0, with CB1's x86 display, HDMI and
+# Linux 7.4-rc4, the kernel of LibreELEC x CB1 R2.2.0, with CB1's x86 display, HDMI and
 # HDMI-audio patches (see README.md for what is taken and what is left out; CB1's FRL
 # opt-in is dropped so 4K120 VRR on AMD keeps working), built with
 # Arch's own linux configuration. Installed next to Arch's kernel, never in its place.
@@ -8,7 +8,7 @@
 pkgbase=linux-act1-dv
 _tag=7.4-rc4
 pkgver=${_tag//-/}
-pkgrel=2
+pkgrel=4
 pkgdesc='Linux (Act I Dolby Vision experiment, LibreELEC x CB1 patches)'
 url='https://github.com/CroqueMr/libreelec-CB1'
 arch=(
@@ -42,8 +42,8 @@ options=(
 )
 _srcname=linux-$_tag
 # CB1's patches, in the order LibreELEC applies them: packages/linux/patches/default,
-# then projects/Generic/patches/linux (LC_ALL=C order), of libreelec-CB1 tag R2.1.0
-# (commit a18faa24d972d471d4f38923fc494e918af0447c).
+# then projects/Generic/patches/linux (LC_ALL=C order), of libreelec-CB1 tag R2.2.0
+# (commit 93e1396a0bb801f5b39be2d640ef6bcce97b564b).
 _patches=(
   9900-i915-10bit-hack.patch
   0101-drm-edid-add-half-sbs-1080p-stereo-modes.patch
@@ -94,6 +94,15 @@ _patches=(
   linux-9984-amd-sdr-bt2020-deep-color.patch
   linux-9985-amd-current-stream-diagnostics.patch
   linux-9986-lldv-rounded-cta-clock.patch
+  linux-9987-lldv-packed-422-12.patch
+  linux-9988-amd-hdr10-422-12.patch
+  linux-9989-amd-sdr-rgb-depth.patch
+  linux-9990-intel-hdr10-packed-422-12.patch
+  linux-9991-intel-sdr-hdmi-format.patch
+  linux-9992-amd-sdr-ycbcr-formats.patch
+  linux-9993-amd-displayport-hdr10.patch
+  linux-9994-intel-displayport-hdr10-depth.patch
+  linux-9995-nvidia-rtx5090-fbdev-flip-deadlock.patch
 )
 # The tarball is the one CB1 builds from (same sha256 as its packages/linux/package.mk).
 source=(
@@ -153,6 +162,15 @@ sha256sums=(
   'b13e61d6d07d3210f2e712bddcca1edd8ceb22c6c3dea751308ceb30605eb640'
   '710e6a24dd5eaa7822b00fa3175848e9d85a91b285ea4b2ae61f969b17f4d9b1'
   '55acbc113c73e8c9068211cc51f7906b39a7bdc326daf5af0a7d0dee9c5ea8c7'
+  'bb452fda1c170943e9eeb0a112e39018d201354f4649c93733ccbf75c8392135'
+  '9a39ce4fb5feb39ada9f9658f9edb7f6da51126b1b683fdf4a186e6664a4ae92'
+  '12e97ebd34e8ef8fd598e01cb792085811d54145fdc044caeccde50087dd68ae'
+  'ace01ec6c8da08aded2155651001c42a32d811c392eaf923c6dc6ec551e5c8f7'
+  '086bfc091eedd4e0d6b18a794bad96f7029f8dd0ecb990fb7dee9eaf938b9705'
+  'e015aa1be11185f0772acd7c6d1db3fb5b0b4223bac31af7d880567a877399da'
+  'a235298f049343965802ff57540af74ff38522fa778b564adad1aae20aa12179'
+  '4764c5696e6d4d857fd7acb8264a676c6cdfbe648740d5e07868bb0019ccfe9f'
+  'd788c9d5f7c3dd64f7e6667e89ae5b249f0ec78e5e646b197d8484c3de41e8a0'
 )
 
 export KBUILD_BUILD_HOST=act1

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Act I — load NVIDIA's display driver (nvidia-drm, which brings nvidia and nvidia-modeset)
+# before the menu and Kodi start, as LibreELEC x CB1 does with its nvidia-kms.service: udev
+# would load it too, but maybe after the first graphical client (CB1 issue #88).
+# Run by act1-nvidia-kms.service (installed by install/act1-setup, a copy in /usr/local/lib/act1).
+# Nothing to do without an NVIDIA GPU of the Turing family or newer (the rule of bin/act1-hw
+# NVIDIA). The rescue kernel (Arch's) has Arch's nvidia-open modules, same driver version, since
+# 2026.12-beta; without them (an older box) it just reports it.
+for d in /sys/bus/pci/devices/*; do
+    [[ "$(cat "$d/vendor" 2>/dev/null)" == 0x10de && "$(cat "$d/class" 2>/dev/null)" == 0x03* ]] || continue
+    (( $(cat "$d/device") >= 0x1e00 )) || continue
+    if modinfo -k "$(uname -r)" nvidia-drm >/dev/null 2>&1; then
+        exec modprobe nvidia-drm
+    fi
+    echo "no NVIDIA modules for kernel $(uname -r) (the rescue kernel?)"
+    exit 0
+done
+exit 0

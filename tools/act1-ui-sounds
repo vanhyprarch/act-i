@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Act I — make the interface sounds (original, synthesized here; chosen by the user on
+2026-12-17 from a few candidates played on the TV through Kodi):
+    move.wav    cursor movement: a short, soft low "tock" (420 Hz + 840 Hz, 60 ms)
+    select.wav  selection: one soft, steady note (C5, 523 Hz + octave, 130 ms)
+Both 48 kHz 16-bit stereo, gentle attack, faded out (no clicks), in three levels
+(Settings → Device Settings → Audio → Navigation Sounds; the user wants them in the background):
+    normal  peak -28.5 dBFS (30 % of the first try)
+    low     -34.5 dBFS (half), high -22.5 dBFS (double)
+Written to kodi/resource.uisounds.act1/levels/LEVEL/; the pack's own resources/ holds normal.
+Used by Kodi's sound pack (Jellyfin, Plex: tools/kodi-act1-addon links the level chosen) and
+by the menu (Sfx.qml).
+    act1-ui-sounds [DIR]     DIR defaults to kodi/resource.uisounds.act1"""
+import math, os, struct, sys, wave
+
+RATE = 48000
+
+
+def tone(parts, dur, decay, attack=0.004):
+    out = []
+    for i in range(int(RATE * dur)):
+        t = i / RATE
+        env = min(1.0, t / attack) * math.exp(-t / decay)
+        out.append(env * sum(a * math.sin(2 * math.pi * f * t) for f, a in parts))
+    fade = int(RATE * 0.005)
+    for i in range(fade):
+        out[-fade + i] *= 1 - i / fade
+    return out
+
+
+LEVELS = {"low": -34.5, "normal": -28.5, "high": -22.5}
+
+
+def write(path, samples, db):
+    k = 10 ** (db / 20) / (max(abs(s) for s in samples) or 1)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(b"".join(struct.pack("<hh", int(s * k * 32767), int(s * k * 32767)) for s in samples))
+    print("wrote", path)
+
+
+pack = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kodi/resource.uisounds.act1")
+move = tone([(420, 1), (840, 0.25)], 0.06, 0.018)
+select = tone([(523.25, 1), (1046.5, 0.2)], 0.13, 0.04)
+for level, db in LEVELS.items():
+    for d in ([os.path.join(pack, "levels", level)] + ([os.path.join(pack, "resources")] if level == "normal" else [])):
+        os.makedirs(d, exist_ok=True)
+        write(os.path.join(d, "move.wav"), move, db)
+        write(os.path.join(d, "select.wav"), select, db)

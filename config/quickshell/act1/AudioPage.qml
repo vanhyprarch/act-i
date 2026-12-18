@@ -10,7 +10,8 @@ FocusScope {
     signal back()
 
     property var caps: ({ outputs: [], layouts: [], spdif: {} })   // from `act1-audio caps`
-    property var vol: ({ volume: null, muted: false, keep_system: "on", keep_kodi: "on" })  // `act1-audio volume`
+    property var vol: ({ volume: null, muted: false, keep_system: "on", keep_kodi: "on",
+                         sounds: "on", sounds_level: "normal" })  // `act1-audio volume`
     property int level: -1                  // the slider: what the user set (sent when idle)
     property int sentLevel: -1
     readonly property bool volumeLocked: vol.keep_system === "on"
@@ -51,6 +52,16 @@ FocusScope {
         } else {
             out.push({ kind: "header", title: "No audio output found" });
         }
+        // Navigation Sounds: the menu's, Jellyfin's and Plex's (bin/act1-audio sounds, Sfx.qml,
+        // Kodi's pack kodi/resource.uisounds.act1); the level only while they are on
+        out.push({ kind: "header", title: "Navigation Sounds" });
+        out.push({ kind: "sounds", title: "Navigation Sounds", icon: "music_note",
+                   subtitle: "A soft sound when the cursor moves and on select · Menu, Jellyfin and Plex" });
+        if (vol.sounds !== "off")
+            for (const l of [["low", "Low", "Half as loud as Normal", "volume_mute"],
+                             ["normal", "Normal", "Soft, in the background", "volume_down"],
+                             ["high", "High", "Twice as loud as Normal", "volume_up"]])
+                out.push({ kind: "slevel", value: l[0], title: l[1], subtitle: l[2], icon: l[3] });
         out.push({ kind: "header", title: "Volume Control" });
         out.push({ kind: "volume", title: "System Volume", icon: "volume_up",
                    subtitle: vol.volume === null ? "No audio output"
@@ -92,6 +103,7 @@ FocusScope {
     function isCurrent(r) {
         if (r.kind === "output") return r.current;
         if (r.kind === "chan") return (caps.setting || "auto") === r.value;
+        if (r.kind === "slevel") return (vol.sounds_level || "normal") === r.value;
         return false;
     }
     function run(cmd, msg) {
@@ -110,6 +122,15 @@ FocusScope {
             run(["act1-audio", "keep", r.value, vol["keep_" + r.value] === "on" ? "off" : "on"], "");
         else if (r.kind === "tv")
             run(["act1-tv-volume", "enable", tv.enabled === "on" ? "off" : "on"], "");
+        else if (r.kind === "sounds") {
+            if (vol.sounds === "off") { Sfx.enabled = true; Sfx.select(); }    // on: one, as a sample
+            else Sfx.enabled = false;
+            run(["act1-audio", "sounds", vol.sounds === "off" ? "on" : "off"], "");
+        } else if (r.kind === "slevel") {
+            Sfx.level = r.value;                                                // heard at once
+            Sfx.select();
+            run(["act1-audio", "sounds-level", r.value], "");
+        }
         else if (r.kind === "tvip" && !tvProc.running) {
             editing = true;
             buffer = tv.ip || foundTv;
@@ -186,7 +207,7 @@ FocusScope {
         id: setProc
         stdout: StdioCollector { onStreamFinished: page.message = text.trim() }
         stderr: StdioCollector { onStreamFinished: if (text.trim()) page.message = text.trim() }
-        onExited: { capsProc.running = true; volGetProc.running = true; tvGetProc.running = true; }
+        onExited: { capsProc.running = true; volGetProc.running = true; tvGetProc.running = true; Sfx.refresh(); }
     }
 
     onVisibleChanged: if (visible) {
@@ -207,6 +228,10 @@ FocusScope {
     })
 
     Keys.onPressed: event => {
+        // Navigation Sounds (Sfx.qml); on a level row Enter plays at the new level (activate)
+        const enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space;
+        if (!(enter && !editing && rows[selectedRow] && ["slevel", "sounds"].includes(rows[selectedRow].kind)))
+            Sfx.key(event);
         if (editing) {                          // typing the address (on-screen keyboard or a real one)
             osk.handleKey(event);
             event.accepted = true;
@@ -262,10 +287,11 @@ FocusScope {
                     icon: modelData.icon || ""
                     title: modelData.title
                     subtitle: modelData.subtitle || ""
-                    readonly property bool isSwitch: ["spdif", "keep", "tv"].includes(modelData.kind)
+                    readonly property bool isSwitch: ["spdif", "keep", "tv", "sounds"].includes(modelData.kind)
                     readonly property bool switchOn: modelData.kind === "spdif"
                         ? !!(page.caps.spdif && page.caps.spdif[modelData.value])
                         : modelData.kind === "keep" ? page.vol["keep_" + modelData.value] === "on"
+                        : modelData.kind === "sounds" ? page.vol.sounds !== "off"
                         : modelData.kind === "tv" && page.tv.enabled === "on"
                     level: modelData.kind === "volume" ? page.level : -1
                     levelLocked: page.volumeLocked

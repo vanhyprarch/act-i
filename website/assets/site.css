@@ -45,3 +45,10 @@
 .features-list dt em{font-style:normal;font-weight:400;color:var(--muted);font-size:.85em}
 .download-links{flex-shrink:0}.download-links .button{white-space:nowrap}
 .intro-copy p.news{margin:-4px 0 22px}
+/* 2026.12-beta: the intro as one column — the paragraphs one after another, at a readable width
+   (the right-hand column had grown much longer than the left one) */
+.intro-grid{grid-template-columns:1fr;gap:0;max-width:780px}
+.intro-copy>p:not(.lead){max-width:none}
+.intro-aside{padding-top:0;margin-top:14px}
+.intro-copy>p:not(.lead),.intro-aside>p{font-size:17px}
+@media(max-width:850px){.intro-copy>p:not(.lead),.intro-aside>p{font-size:15px}}

@@ -1,16 +1,17 @@
 # Act I — experimental Kodi with native Dolby Vision (Settings → Experimental Features).
-# LibreELEC x CB1 R2.1.0's Kodi 22 for GBM/GLES, built for Arch and installed in its own prefix
+# LibreELEC x CB1 R2.2.0's Kodi 22 for GBM/GLES, built for Arch and installed in its own prefix
 # (/opt/kodi-act1-dv) next to Act I's kodi-gles, never in its place. One package builds, in order,
 # CB1's private stack and then Kodi:
 #   LightGBM 4.7.0 (CB1's HDR10 AI estimator), FFmpeg 9.0.2 (CB1 fork), libplacebo 7.387 (CB1 fork
-#   + 7 overlay patches), libbluray 1.5.1 (CB1 fork, no BD-J), libdisplay-info 0.4.0 (CB1's version;
-#   Arch has 0.3.0, without cta-vic.h), Kodi 22.0 RC2 (CB1 fork + 68 overlay
-#   patches) with the CB1 Dolby Vision engine (CB1 commit 5c84149 + 23 patches) compiled in.
-# Sources, pins and options follow libreelec-CB1 tag R2.1.0 (commit a18faa24); see README.md.
+#   + 14 overlay patches), libbluray 1.5.2 (CB1 fork, with its BD-J jars for Blu-ray Java menus),
+#   libdisplay-info 0.4.0 (CB1's version; Arch has 0.3.0, without cta-vic.h), Kodi 22.0 RC2 (CB1
+#   fork + 170 overlay patches) with the CB1 Dolby Vision engine (CB1 commit fbb38da, no patches
+#   on top) compiled in.
+# Sources, pins and options follow libreelec-CB1 tag R2.2.0 (commit 93e1396a); see README.md.
 # Based on Act I's pkg/kodi (Arch's kodi PKGBUILD).
 
 pkgname=kodi-act1-dv
-pkgver=22.0rc2.cb1.r2.1.0
+pkgver=22.0rc2.cb1.r2.2.0
 pkgrel=1
 pkgdesc="Kodi 22 with LibreELEC x CB1's native Dolby Vision (Act I experiment, GBM/GLES, in /opt)"
 arch=('x86_64')
@@ -18,11 +19,11 @@ url="https://github.com/CroqueMr/libreelec-CB1"
 license=('GPL-3.0-only')   # the combined Kodi executable, as CB1's LICENSING.md states (built packages before 2026-12-16 say GPL-3.0-or-later)
 _prefix=/opt/kodi-act1-dv
 
-_kodi=15a6f814d667a5d8a0bd60dc9d8dc4aaf3d14a86      # CroqueMr/xbmc (contains CB1's Generic GBM series)
-_engine=5c8414969b9ba46a0a528d80e154d89eebba6119    # CroqueMr/CB1 (the engine, "cb1-engine")
-_ffmpeg=7b8d24a65caa80c0084b00b56d5a12ed6ef6bbb3    # CroqueMr/FFmpeg (9.0.2 + CB1's Generic series)
+_kodi=1efdf90e7737794ec3716edfafd16e51de5230dd      # CroqueMr/xbmc (contains CB1's Generic GBM series)
+_engine=fbb38da4291b226d944119fdfe52e1f940c6f63a    # CroqueMr/CB1 (the engine, "cb1-engine")
+_ffmpeg=189ee04ca4af58b4dce084dc3828d119aedc862d    # CroqueMr/FFmpeg (9.0.2 + CB1's Generic series)
 _placebo=5f00846ac146d6afd8dd024ca070230994913e89   # CroqueMr/libplacebo (7.387.0)
-_bluray=3ecc836cc69cf9358e34fb516984ecc6fc4e8975    # CroqueMr/libbluray-cb1 (1.5.1)
+_bluray=dfd20f2d4507ebd540988bf9bc285ceed7e82bc4    # CroqueMr/libbluray-cb1 (1.5.2)
 _udfread_sub=139a2194525f2745b98a98e4d8fa627d07440176  # libbluray's libudfread submodule
 _lightgbm=4.7.0
 _displayinfo=0.4.0                                  # as CB1's packages (Arch: 0.3.0)
@@ -42,6 +43,8 @@ makedepends=(
   'dav1d' 'libva' 'libdrm' 'openssl' 'speex' 'libxml2' 'zlib' 'bzip2'
   'glad' 'fast_float' 'python-jinja' 'python-markupsafe' 'vulkan-headers'
   'fontconfig' 'freetype2' 'hwdata'
+  # libbluray's BD-J jars (Java 21: the class files target Java 8, as CB1's Zulu 8 build)
+  'jdk21-openjdk' 'ant'
   # Kodi
   'alsa-lib' 'avahi' 'curl' 'dbus' 'exiv2' 'flac' 'fmt' 'fribidi' 'giflib' 'gperf'
   'libass' 'libcdio' 'libcec' 'libinput' 'libjpeg-turbo' 'libmicrohttpd'
@@ -59,11 +62,13 @@ depends=(
 optdepends=(
   'python-pillow: image handling for some add-ons'
   'python-pycryptodomex: crypto for some add-ons'
+  'java-runtime: Blu-ray disc menus (BD-J; a full JRE, not -headless)'
 )
 options=(!lto !debug)
 
 # CB1's overlay patches, in the order LibreELEC applies them (LC_ALL=C order for the Kodi and
-# engine series, the recipe's order for libplacebo). Copied unchanged, renamed with a prefix.
+# engine series, the recipe's order for libplacebo). Copied unchanged, renamed with a prefix
+# (kodi-: packages/mediacenter/kodi/cb1-v2; libplacebo-: CB1's libplacebo package directory).
 _kodi_patches=(
   kodi-0001-cb1-v2-r130-port.patch
   kodi-0002-beta2-extensive-diagnostics.patch
@@ -127,38 +132,118 @@ _kodi_patches=(
   kodi-0060-show-executed-lldv-tone-detail.patch
   kodi-0061-show-lldv-l2-groups-from-rendered-coverage.patch
   kodi-0062-explain-hdr10-lldv-l2-profile-bypass.patch
-  kodi-0063-keep-both-nscale-viewports.patch
-  kodi-0064-recover-tv-led-edid.patch
-  kodi-0065-fix-xbmcgui-action-ne-comparison.patch
-  kodi-0066-support-mv-hevc-stereo.patch
-  kodi-0067-correct-gbm-gl-studio-peak-fallback.patch
-  kodi-0068-fix-audio-start-pts-interpolated.patch
+  kodi-0063-studio-video-analyzer.patch
+  kodi-0064-studio-onscreen-fps-test.patch
+  kodi-0065-studio-onscreen-two-cpu-test.patch
+  kodi-0066-studio-onscreen-gpu-test.patch
+  kodi-0067-keep-lldv-packing-active-under-subtitles.patch
+  kodi-0068-studio-select-histogram-scale.patch
+  kodi-0069-studio-compact-analyzer-rgb.patch
+  kodi-0070-studio-sharp-rgb-parade.patch
+  kodi-0071-studio-compare-ref-popover.patch
+  kodi-0072-studio-onscreen-layout-histogram-peaks.patch
+  kodi-0073-studio-onscreen-height-controls.patch
+  kodi-0074-studio-onscreen-sidebar-spacing.patch
+  kodi-0075-lldv-v2-422-12-sink.patch
+  kodi-0076-hdr10-reference-42212.patch
+  kodi-0077-display-output-settings.patch
+  kodi-0078-sdr-hdmi-depth.patch
+  kodi-0079-hdr10-reference-packed-422-12.patch
+  kodi-0080-sdr-auto-source-gamut.patch
+  kodi-0081-studio-cie-chromaticity.patch
+  kodi-0082-studio-analyzer-drawer.patch
+  kodi-0083-studio-gpu-onscreen-2fps.patch
+  kodi-0084-studio-dual-scope-bank.patch
+  kodi-0085-studio-resume-live-edit-after-seek.patch
+  kodi-0086-hdr10-packed-422-12bit-profile-target.patch
+  kodi-0087-studio-observe-accepted-live-edit-frame.patch
+  kodi-0088-st2094-fixed-base-mapping.patch
+  kodi-0089-mastering-peak-profiles.patch
+  kodi-0090-hdr10-native-shader-upscaler-profile.patch
+  kodi-0091-refresh-presented-profile-in-player-info.patch
+  kodi-0092-align-hlg-and-late-mastering-peak.patch
+  kodi-0093-keep-native-grading-through-multipass-scaling.patch
+  kodi-0094-studio-recover-saved-settings.patch
+  kodi-0095-studio-align-onscreen-signal-details.patch
+  kodi-0096-studio-correct-clipping-overlay-origin.patch
+  kodi-0097-studio-simulate-scene-peak.patch
+  kodi-0098-native-hdr-dtm-lookahead.patch
+  kodi-0099-dtm-lookahead-profile-and-lifecycle.patch
+  kodi-0100-dtm-lookahead-order-and-decoder-eof.patch
+  kodi-0101-native-dtm-gpu-qualification.patch
+  kodi-0102-dtm-gpu-disjoint-guard.patch
+  kodi-0103-dtm-speed-popover.patch
+  kodi-0104-dtm-lookahead-help.patch
+  kodi-0105-restart-into-uefi-target.patch
+  kodi-0106-keep-both-nscale-viewports.patch
+  kodi-0107-unify-lldv-rendering-labels.patch
+  kodi-0113-recover-tv-led-edid.patch
+  kodi-0114-fix-xbmcgui-action-ne-comparison.patch
+  kodi-0116-support-mv-hevc-stereo.patch
+  kodi-0117-correct-gbm-gl-studio-peak-fallback.patch
+  kodi-0118-studio-scale-and-hungarian-circuit-language.patch
+  kodi-0119-select-guarded-sdr-hdmi-formats.patch
+  kodi-0120-select-sdr-hdmi-format.patch
+  kodi-0121-fix-audio-start-pts-interpolated.patch
+  kodi-0122-stabilize-studio-dtm-controls.patch
+  kodi-0123-tame-studio-nit-offset.patch
+  kodi-0124-stabilize-studio-onscreen-analyzer.patch
+  kodi-0125-fix-studio-shadow-lift-precision.patch
+  kodi-0126-order-studio-base-mapping-options.patch
+  kodi-0127-recover-studio-owner-reads.patch
+  kodi-0128-studio-paused-frame-metrics.patch
+  kodi-0129-studio-resume-peaks.patch
+  kodi-0130-player-info-profile-and-gpu-load.patch
+  kodi-0131-kodi-stabilize-master-reference-subtitle-l5.patch
+  kodi-0132-kodi-preserve-hdr10plus-dv-without-a-scene-peak.patch
+  kodi-0133-kodi-displayport-hdr10.patch
+  kodi-0134-refresh-subtitles-while-paused.patch
+  kodi-0135-keep-audio-device-open-while-paused.patch
+  kodi-0136-open-video-calibration-from-output-formats.patch
+  kodi-0137-mvhevc-48fps-playback.patch
+  kodi-0138-mvhevc-reuse-packed-buffers.patch
+  kodi-0139-artcnn-upscaler.patch
+  kodi-0140-studio-dynamic-expansion.patch
+  kodi-0141-display-target.patch
+  kodi-0143-match-kernel-native-dv-modes.patch
+  kodi-0144-preserve-native-sdr-shader-on-restore.patch
+  kodi-0145-unify-sdr-native.patch
+  kodi-0148-fel-reprime.patch
+  kodi-0149-nvidia-lldv-startup-fallback.patch
+  kodi-0150-show-applied-lldv-l8-trims.patch
+  kodi-0151-select-compatible-tv-led-timing.patch
+  kodi-0152-commit-hdr10plus-playback-timing-before-output-selection.patch
+  kodi-0153-preserve-ddplus-iec-transport.patch
+  kodi-0154-protect-ddplus-joc-and-dependent-groups.patch
+  kodi-0155-keep-bluray-sidecar-clock-samples-paired.patch
+  kodi-0156-studio-adaptive-dv-metadata.patch
+  kodi-0157-studio-fixed-dv-metadata.patch
+  kodi-0158-studio-dynamic-dv-metadata.patch
+  kodi-0159-explain-studio-dv-metadata.patch
+  kodi-0160-confirmed-hdr10-menu-output.patch
+  kodi-0161-tv-led-menu-output.patch
+  kodi-0162-native-lldv-menu-output.patch
+  kodi-0163-share-menu-output-and-filter-transport.patch
+  kodi-0164-nvidia-fp16-hdr10-menu.patch
+  kodi-0165-preserve-cropped-hdr-display-aspect.patch
+  kodi-0166-studio-hdr-to-hdr-compression-label.patch
+  kodi-0167-studio-assignment-base-compatibility.patch
+  kodi-0168-portable-dynamic-expansion.patch
+  kodi-0169-generated-dolby-profile-routes.patch
+  kodi-0170-profile-bases-on-guarded-pq-routes.patch
+  kodi-0171-upscaler-output-cadence.patch
+  kodi-0172-dv-multiple-refresh-cadence.patch
+  kodi-0173-keep-upscaler-cadence-through-dropped-fields.patch
+  kodi-0174-describe-master-reference-tv-led-format.patch
+  kodi-0175-opt-in-packed-lldv-menu-output.patch
+  kodi-0176-hdr10-menu-reference-white.patch
+  kodi-0178-retire-inherited-tv-led-vsif.patch
+  kodi-0179-release-closed-output.patch
+  kodi-0180-studio-output-locales.patch
 )
-_engine_patches=(
-  cb1-engine-0001-match-libplacebo-source-receipt.patch
-  cb1-engine-0002-cb1-v2-r130.patch
-  cb1-engine-0003-studio-source-peak.patch
-  cb1-engine-0004-adaptive-reuse-work.patch
-  cb1-engine-0005-standard-tone-mapping.patch
-  cb1-engine-0006-sdr-resolve-active-picture.patch
-  cb1-engine-0007-dynamic-highlight-compression.patch
-  cb1-engine-0008-studio-dynamic-spline.patch
-  cb1-engine-0009-render-placed-hdr10-to-sdr-directly.patch
-  cb1-engine-0010-honor-player-led-creative-trim-targets.patch
-  cb1-engine-0011-render-lldv-shadow-and-highlight-detail.patch
-  cb1-engine-0012-lldv-source-conversions.patch
-  cb1-engine-0013-dynamic-adaptation-speed.patch
-  cb1-engine-0014-match-authored-lldv-trims-on-the-edid-grid.patch
-  cb1-engine-0015-match-lldv-l10-to-reported-display-primaries.patch
-  cb1-engine-0016-preserve-l3-mean-and-peak-at-the-display-black-floor.patch
-  cb1-engine-0017-accept-l6-without-a-mastering-range.patch
-  cb1-engine-0018-report-lldv-l2-coverage-after-base-replacement.patch
-  cb1-engine-0019-report-hdr10-l2-profile-bypass.patch
-  cb1-engine-0020-preserve-neutral-chroma-in-hdr10-lldv.patch
-  cb1-engine-0021-estimate-hdr10plus-peak-from-distribution.patch
-  cb1-engine-0022-retry-mel-seek-after-a-non-picture-block.patch
-  cb1-engine-0023-verify-nearby-fel-indexed-anchors.patch
-)
+# R2.2.0 pins the engine at a commit that needs no patch series (CB1's cb1-engine/patches has
+# none for it); the loop in prepare() stays for releases that do.
+_engine_patches=()
 _placebo_patches=(
   libplacebo-cb1-v2-r130.patch
   libplacebo-cb1-studio-source-peak.patch
@@ -166,7 +251,14 @@ _placebo_patches=(
   libplacebo-cb1-studio-dynamic-spline.patch
   libplacebo-cb1-dynamic-compression-shoulder.patch
   libplacebo-cb1-lldv-source-black-offset.patch
+  libplacebo-cb1-lldv-mid-contrast.patch
   libplacebo-cb1-dynamic-adaptation-speed.patch
+  libplacebo-cb1-studio-video-analyzer.patch
+  libplacebo-cb1-st2094-fixed.patch
+  libplacebo-cb1-mastering-peak.patch
+  libplacebo-cb1-fixed-sdr-gamut.patch
+  libplacebo-cb1-dynamic-expansion.patch
+  libplacebo-cb1-expansion-output-bound.patch
 )
 source=(
   "kodi-cb1-$_kodi.tar.gz::https://github.com/CroqueMr/xbmc/archive/$_kodi.tar.gz"
@@ -198,11 +290,11 @@ noextract=(
   "libudfread-$_udfread.tar.bz2"
 )
 sha256sums=(
-  '3474a8f2bf485c626658a080a91e5ebf15c92c3c40b5adf3dcfae6d2eaeddb94'
-  '3c2d9e5a4032cf1389bf9f7a6b62da656859ecd185ac4ec41e0d9a3e6f367dd4'
-  '67583371ddff9167f9d6cdd963bd995ebee3169b2347ea0edeec545756227e54'
+  '73c9b1f5ce7413f8eeb9e4fdc90380f6e5bee25391e0997561c0460d838c6003'
+  '7c0de525eb9f2ce1c8835818fd8e00bab7d9d786b42da2e579f286b54b73afda'
+  '24c8ffd682a93bd76ca2bb5f13c5a0ea570928f794af12719e567de579181fc8'
   '92f53ec7e5f5f83cd6e27d30cfc584ed3eb14452aa7a3ed56d69845b2949bb16'
-  '472b593eaa631d6ef231215a53efa8556b331f9f124a45a70ef0b3c2ed3a9726'
+  'a5a776fb52d95efae69a2fe7b7c1828f471fb8e32f9ae301a8cd7633fc93e2d4'
   'aaccb7877139abe3c47a6bdb142dc3b1f1ab885a0e4b4e956e631d7a0445f960'
   'f8e20f682c9aabd000bcf4a7ed8aa6f473c1adfecccae34ec24e823d156f4af0'
   '43b180baa143e2035654759d84e2b2f5ee77d5fe817c423838c7fe59c0d68459'
@@ -275,42 +367,128 @@ sha256sums=(
   '37c7809c1dba53ed9f264d8f2b8c8b33c1193ea4ee0c45a460851478fcf8b1cc'
   '734bcf25a448f10074374d5880a4848f66852b525830e5e76868aa2476c9361e'
   '384615ccd1588e2fa18b71d556b5df88a7113ba825dec0d8862fcafb5adf84ae'
-  'b26e4166245434954f848b6fdf050b95fffc6655622bc8e374bb5b0dce333c5d'
-  '7af408a0406f318fa5aa84f91c475c521bff046c4ce172fbe0b9f653cac60d71'
+  '6d5e07130e346e3f0ccebd4bde7255122bca92b68fd7ce3bc3362faedcbc683f'
+  '0e84707c334e6b1984d93ef54eb0682664c0cb1931cb59bbc3a851d32e64e43b'
+  'ca98987f640d65f632e877c73e65c5b34900aeacf533cf3aa0b50aeef82dc12d'
+  '90ab26607ed94796bc516491200f169657372418ea79c28c1442a5649760e9ee'
+  '2602ea598c1110fc9464fea00617926096b9fb6a5893551ad33b79c5999349c8'
+  'eedd4b41270cc3675aa29053ae61634fe11d6a362c3a04d0f58658bc3445aec3'
+  '350acbe16500fbc8aba4d1a8182fd009f1305fad335c629aa7070d6627245212'
+  'dcfa6450510c9449a509666a0337e83c4240f985a71a39d8d653d0e0acf08461'
+  '44cb7caa6a3eea26998e53d5fc891deb53825d97e2926b72f8b65b05c43148a7'
+  '53b1e115ce9505f8676235cf2531446e375b7a90a16d655c4cc1154244c58a01'
+  '61bb47d653c68eddc7c568fcd6f39d06d2fce5c9c6b3093674411497bb4636b5'
+  '2b2653ea70c490f4e39aa0bbc2624c226fd3fb2dbb39819136e28d2558680d4a'
+  '0a883951d41a59cb3f51446e13fbbb45585c9882f409f4d3f5c404090538ef77'
+  'edb6b7257ba16977f3a255404e2e30df69910fb7867190598ab29e771d98b7df'
+  'f6b06076175e976115178c173d92a24c606b40fc5870aec5228bbb51b11556a9'
+  'f64e578ebca7e7a025d3f8c554b08377adfc8596931ac8b61c5472a2ad4a8a52'
+  'f728bee6eb9147ab4958d6758c0577c985bfbe1d7d0ec2df5888b2d28f4d8d07'
+  '8f6584d93f1fc364622155213c94f83612269907b55d8669dfb298fc3723813a'
+  'fd694ac1ec88757141ccec20a9aa6e2a60a900e53c0bd01b53cf09164446344a'
+  'c118fc77eb1585b0d5e0ce3d2cd6e479d773d001c83a1421b63e07ba767e3344'
+  '87d4d03b6d3d3cb0b601b437e5f35f77dfb534f1f690363671ec54fb3d0ab31e'
+  'a67f9169af9828319fe0f4687af9a1e425f6132654d26e0c631b560ad6701ac1'
+  '55679bd9f7c7281a9797c1b3d861420b7b517e51afe0cddc1e6bc0b9f66f1cc6'
+  'c3e0179534bc6b80cc485e4dabfa582d1fa5beaeb424a8f44d054b7d16615e4e'
+  '110976aa54327e11a4491efed3ecd60aa1237cac6eb2d3daee4c457a0811de83'
+  'a87aa67fc42742fd443ba3028a657107c4a4b1814d7c58a2d0c36f79dc188b2b'
+  'f43114b9cb00e74af4b537a1497728efbac3bac844913f33d721bf5f49bff1d2'
+  '12e530d5fecd0209211c5cb27649aff6167ab878c6f7fc8a06aa696aba278d22'
+  '9793ba6083624a6a199740da49dfd65710ba9d4dfab12e0e51f2ffc846ec8628'
+  'a5f9e130be9f18e0d8bf65d617f8734d7f02ac88477c8644c9086dec5314a4c0'
+  '15864714406e668994ff3deb47059da89711ee87efbc0541c222cf9bc65f3beb'
+  '105105d66fcc7fbb2fb1daf0e51f485e03997652c1aba846806b7ca37fc860a4'
+  'a764d994391135a2cdb4bfe10ff5dfcf74b4391d8d09b8d38c0783f984e025fd'
+  '1b67ad784ae163e63960765660f35c45da7bc2b5bc16da42e98fe1483f53b799'
+  'f91f917b5188e2c50ec23541dc2a5c3152f9b44ec377de095d0c99149a9b245f'
+  'e0bebe2a9e86cb54bdfc203641c17ff4eaedfc8067adf2921b14dd199042351a'
+  '4def9ada2e4244075f703f5053e15c883c33f86994c447b3b45a3c370f349494'
+  'ca9aed2281af754b8261497e0ce18425b9b60e5697a3a99b4b2134d20699706d'
+  'c0f5c129139d9f28b04e3e1569e69aa519223df4c0b343fa21594cee1ddb2399'
+  '146602fe95efb2840c4a7c1762bb15d38700ba16b411b934cd97b3b0583ea7f7'
+  '7d7ef6024d907f593f1c3e2ff16b642d1d12b40863e1a53c4f26e28fbda2e49d'
+  'd3e8f1fb566dee8d7541d3cb1f81ad6c1fcc6b5706b0424575a901c84e4e17ff'
+  'f3b2fe6dbc08fc22aac548423bb4c25f9d51cad29e271dbe50837837b8175795'
+  '6b6fd1106dce6bd44ece6b27c75fcf0b8669389c73f335cf03904e9487253b97'
+  'b90799c1763ae5bbdbff0c9df23c777b8f173a8fb0b1b771e0589b5f702c70fe'
+  '2c79b04868b01bb252f3d27961cf6dba47946e0a700d4cb8db0b244447ec56bf'
   'bbf9626a6099c4f64f958808333326947fad6d5e36a1fe6f8b2e00034967170e'
-  'ce32bd56d38e8d95da064e39291c015b940b70148a81766523dbccc0aede5af7'
+  '8ee6ac90a3a34f7d654a308f2976b1a3c5b6badb3ff1bec21aedbf46c8440510'
   '84b279db318266b49e73db8066e6fc5963c0e1b9bca4f01305b8870578688acf'
+  'e37183559c6f0972657f7f4b29727eb166a99c1ebc88d9bf237b532a8c68cc1d'
+  '13b1b8aefa6ef7f7e8e961932681f2db17df3da3157d77b47b6b353abb35f5f9'
+  '6afd23e40d50ca228b945e15e7362dce27f68b1c052fd1dec9db091ba55fc5b2'
   '63c03ef3a9ee416474da8e36a17e54777847d20e6d44b59a54ac7e4d0e3f4fdc'
-  '518624f6965953fcff9c143d0067e6bead2b87121cf382ce91de437af5dfbe0e'
-  'b1efa68175a5ad5ef98ae34f42e9927f0fd7ba353324fd6456e3c94034324555'
-  '6f344b7e3d535eff097c37038de924743bbda1947d0c38303355a28ba26efcbc'
-  'e12fa665b74b78b6414dffd20d99bc885ae0d5920f6ed26126c0d28ea27a5dc8'
-  '60f611fd48808f854ba3bd74f23ddbf0f772963fd7450aa5510763e05c608429'
-  'a293e567803e97ff8b972397374fc7729c320a2ea4f4023f6a2f6b67dfcc49eb'
-  '94375e444db5fc7e1d10cd87a3c1f852e9fa8dcd604e9db8fcb1989be3878490'
-  'b9889721e71b9be45b618c66970479eba7145c145191156390a8d2d1c3d25167'
-  '5bcc090ee83f2c89679d98f9c601a262f3b2a26ae653b952e64fe2d71976f51b'
-  '609620a27694991a38139dbab0684f37bc25c47fca436bdd5e58ea98662fc8e4'
-  '49195a9613cd94db7f34ab55435bbd44e9a2d6bc7d0602e07da3a79b9df956c8'
-  'e0d8b210a22da33121098634f2fbc4c8ec1713eb3a273159279661853838c69a'
-  '7ec3e40d4d5ac1ed8c9e449736979375ca3c575ab42c1f651b42de635fefcff5'
-  'ee9d00cffdaa24ff94bb80c8797b3e36e6d343dc3ce685ab4132afdacb9470db'
-  'ae7d52a683cd028a58cfa6855586b4a434b723777676fd6a0b82dc23b9b7617f'
-  'e4c7aba7f1641f3a5076f59d03cec85c6b75b03fec7c2d054ff19c8cabf51f2c'
-  '098c2853a11c1e62019342d67fac8599d1e48c2e17fd2ba93511d1b5a072fabb'
-  '353afdc9c894276eeb64acb00d53c8501a9d68201802f97e8272a1cd501696fb'
-  '2b0a8cd80f5d5dd89edcf0be23ce11ef07336b038d9313a1b99057a207af19e9'
-  'ed67e9afe5f1b21296a7992322da61146221706c95bba3fa0d2b32a7201d0b8a'
-  '5850c4e948851c2956b17202d0934b5195592957b6bc5dbbd190ca72e20bacfe'
-  '0b87f798703b2706e1ec5586ba2d7c64eb3505c4a257a58afda6bca35360e73f'
-  '15dfeff73a51967712237a580399b9ca1d8c28fba93751841ce3bed75900462f'
+  'ae50cbaccfac41fc0ad66c0def08d11cce15b43603d93d841c504f20d933a031'
+  '8e104fc1efea02f7606cbe1065ca7189b31e543fcc524b71a1c61dbeb3190312'
+  'cc62dfc172de099f5944f13dbe0162268efbf48c218deeac31bad7a07b4aea50'
+  '80ebfbaf555c29ad95395104a346d796f6a9b7ce871448eb85534a3d5d3dd831'
+  '83d1ea10e0be8851de7de359257633a05ef0e5c650646edb196c4e063ce2cef8'
+  '374c99143a3c606745b9194e36d5725fc7705e685dfea2d9985bae511e3549f3'
+  '773d084f46f86ebc6235078dca5fdc17ab7a1b66b9abe65fbe1d02f3b3ac0abc'
+  'd1cd60f870e7df741991d10819b1089ebbacb8f83ed32b27868bcca184d063bb'
+  '70e31117ddfe312c13bb485bce2f3dae0bf24b286d561fe9b374f5c10e1f45fa'
+  'a09f5c902614114446e6bfb465c725f7b539ea7ad59fd1d22be1b342d4945dd2'
+  '87c8e5800af50ce3e485e933c2233324f843cbba332ac2cb3fdaf9ab2afc9f0f'
+  '94e9c1ccfd1b6c1122518ebc9e7ed696c9135e29eeb328de53f7f5473e4fc438'
+  '75058b55fddeeb84a3cd260ab050d0b14823abec6d13e50c12c4b2ef1fefb160'
+  '41c243c9a095c0be38a4e4729a6e39ae4abfd22a837d41d6c3392dba40b30c12'
+  '4e4c4fa36679b12aef1458fecb6e4d985b013d86e805379df98dcd89ff3c6692'
+  'fa229982e1a3c91dc6f00b1c7b1717575012883d615275b73fbdd2471fde00b7'
+  'd26e732f2ddd4266c8e3c1c2411b03245bc93ebdc288e142dd0ec8bb4aa4186d'
+  'b57b87aba5f77817511361825cfa3d4bae84f4ed4d2014f652a495b8429db8cc'
+  'd89d14bd95ebbea99af3cd472da038ab9d9275874a5052107ac1b0886690a61e'
+  'bf3688d9a1c36cd0e04ab736f9d13f51007bea62005d18713b499aee20d5bc10'
+  'a2040e910031e0902c86c9c090589506940ac1b2b1f44e90e468954c6a95a844'
+  '889c68da46fa280ec279c38482d0526c519fe6a193cf008e4e7e62c348950eaa'
+  'e82ba04f6388911835869a8c3d2ea2b08554d24ae1edbbd1e92f0fd0cf984441'
+  '55d6c43c38dcbcfded152a8705a19c6bcd9838742f25665ded6cd383d3ff0ad6'
+  '375326ecaeaf8b68c31f4083014ed31a41d85050ff39b227a4f0046dcc09c97c'
+  '1ad9e1236ec1d53ca384327d63628c1a8da7ae7defa2e42785be1ce3617ed599'
+  '4d75efd359accdcfc9043e7f1829734716c2f72f85f2e798c780f51bdfe75233'
+  '81a185e779fe660715e8888469ab4f40db145c6360f938686fe034f8949a35e6'
+  'c1e863a3643b8d12c4aafa74268800dd66a37fe948c18119efb1ab7222c641a4'
+  '03aa2ebddde3ad35a304b9e2383308e53d8645172f9a0db2719c72f61afcd8ac'
+  'da0a6cc2dae38b5ea25582ff0f3f3e4e14927cb7144375a548ec15c4ee1000d9'
+  '4d10a7375db02b62db860ae4f5b9ae7ddbe15565b4181065b12499ebc1271e7a'
+  'fbc5141b2f4263b04f83d1a15f9098dc29d0bcd0fa27dbc5f8f21bb80d5225d7'
+  '0e823c6831768260b4c3789feb02bdb58917d6c382ddfa04f13bb114db4320e0'
+  '7c54f2f0711cdf695013a046a99ae90bea7505bb80a62f4f8ec90b7f0dcc18f3'
+  '02819943f1140813e3949b57a94ac854c47afd457732048ee465efa58b224910'
+  '9874c95e3e52292e7380ac8e402c78dde9578e041030c7dcc30a61b0748bff2b'
+  '016dd876762e3ff79a5c3a7ef64536da47c0c257df7cbe966e7d838740a08d51'
+  'ef1c66ae3714f81a23881b56f7667d0e55ac412719a1f4541135fa60d340c1b6'
+  '40c4452df65df5cdf40ed683e8e093d21673d160b95cd272aa8fd5ea34e5dd9e'
+  '92de10b06cfc89d0a18826c392acc31f4e279750255475f2758ee6e9a70fde58'
+  'cd62e4abfa100ea4417d7492189dc3f5415ef0955182efcee692a76bc93eda41'
+  '0b897135c9040d22eb67e5cbfa51d7c259f3f1ee55fec7d1a6d9726de1ce4ea6'
+  '1f3e1f4a9f3355d88ded7c0d6e6b0a27d047fb3f74e6256c9dbad5f041adf448'
+  '2e8c885d126848206e013e3eadc907d21a6fc016f68146f68d03827aa827eb45'
+  '2e54d28cc8b921a85811686f0dba4b883edb5e82a1c3d9d8314bfdf5a873735b'
+  '53b194f676e5986e40109116de443f88bd4ec7993c31163b980d39f25193630a'
+  '438b50c853a4716c9538f373960996fb660ec95589effc9f1b946be38291afcb'
+  '80253f7557e3cccf6ee596af01c454662f2b1e6187eed060326b9dbe66cc201d'
+  'd5f496bdca9f7d69aa168b10e692d35df33445e6d7120341d21adf226fc07b79'
+  'd001e266b633d1df3407cf65f563c6b62ffe80bb3c9707047de8af0a93f47b9d'
+  'c49820686ca1a71ac65cdf918b01fae05e5712257098e8b8d1aa364876dab8cc'
+  '56965d86acb4980f4fec18bdae1e6b81cc47bd422060702d631a836e662634e1'
+  'b5ab5e3613c910afdd6bf3f8e0a028cf9798b860398b3e17e6bdadde009940a3'
+  '88eb1239b832db29312c09d4506aad089e8f45798148c303942f9620062f8990'
   '3d1677d5fc268f9f802e0f1411c55188853e8a85700bf9bff9805578f3bc07b4'
   'be30e83a1e74ca51b9f6b534ec9c44473b361a9239d27ad342b15e7271e5ced2'
   '977e7319d6e4c5f8e489288e6f0f19a46be2017830fb537f70631e0fcdd92ac6'
   '52922ae87546b256e7366c022c4e83e38fcf5112205dcaf826d5964568eda69f'
   '54058e7ff1aadb67972944468de9318d843b41fd0778576c1c421e7e953efcca'
   '9de4797b2ec40a9dbb0e23519ae01d117768615191d7f1c91278fc10f0e10027'
+  '132f36214c97ccc838fd97b02ba1266c4dc447b376698667457beeb1b9aecd24'
   '3aeeb1fc40dfc8cf8d937bade9bc64d5c05329c255490c51c0e5b72f69ddba05'
+  '1809135dcf1f91dd24784fdc4c309235fe37be07702f6b6e7c0722a10b110fc5'
+  '8a4fb5d205cbb90b2376901ad7cdd9403c0f780d37225e1027bbeb4c9c44dada'
+  'c8d7a6a8df77a41ccc727cbce46fd0e5195bde0a5e9a066032b46448a397510e'
+  'df4ff242dcad50668c73222a21ff4e273e46b388c17f4f6710646676644e7150'
+  '3191d301d2cb30007b4991bc4f05621a70246b4ec35c2f089560b76ceac75128'
+  '328f73f81e537fa6319894c8ad0167705923bc795a0b0ed6944a3436c497bc92'
 )
 
 # The private stack is installed into $_stage$_prefix while building; its pkg-config files are
@@ -327,7 +505,7 @@ _pc_to_stage() {
 }
 
 prepare() {
-  # libplacebo: CB1's fork + its seven overlays (fuzz 0, as LibreELEC applies them)
+  # libplacebo: CB1's fork + its overlays (fuzz 0, as LibreELEC applies them)
   local p
   for p in "${_placebo_patches[@]}"; do
     echo "libplacebo: applying $p"
@@ -336,7 +514,7 @@ prepare() {
   # libbluray: the archive lacks its libudfread submodule; CB1 vendors the pinned revision
   cp -a "libudfread-$_udfread_sub/." "libbluray-cb1-$_bluray/contrib/libudfread/"
 
-  # the CB1 engine: its patch series for commit 5c84149
+  # the CB1 engine: its patch series for the pinned commit (none for fbb38da)
   for p in "${_engine_patches[@]}"; do
     echo "cb1-engine: applying $p"
     patch --batch --forward --fuzz=0 -p1 -d "CB1-$_engine" < "$p"
@@ -347,6 +525,12 @@ prepare() {
     echo "kodi: applying $p"
     patch --batch --forward --fuzz=0 -p1 -d "xbmc-$_kodi" < "$p"
   done
+  # Act I: CB1's 0161-tv-led-menu-output points windowing/gbm at the generated DVBridgeShaders.h
+  # through ${CMAKE_BINARY_DIR}/xbmc/..., but Kodi generates it in the videorenderers library's
+  # own build folder (build/cores/VideoPlayer/videorenderers): use that folder, whatever its path.
+  local gbm="xbmc-$_kodi/xbmc/windowing/gbm/CMakeLists.txt"
+  grep -q '"${CMAKE_BINARY_DIR}/xbmc/cores/VideoPlayer/VideoRenderers"' "$gbm"
+  sed -i 's|"${CMAKE_BINARY_DIR}/xbmc/cores/VideoPlayer/VideoRenderers"|"$<TARGET_PROPERTY:videorenderers,BINARY_DIR>"|' "$gbm"
   # Act I: CB1's data folder lives in the package prefix, not in /usr/share/cb1
   grep -rlI '/usr/share/cb1' "xbmc-$_kodi/xbmc" | while read -r f; do
     sed -i "s|/usr/share/cb1|$_prefix/share/cb1|g" "$f"
@@ -416,14 +600,24 @@ build() {
   DESTDIR="$stage" meson install -C build-placebo
   _pc_to_stage
 
-  echo "== libbluray (CB1 fork, without BD-J)"
-  meson setup build-bluray "libbluray-cb1-$_bluray" \
-    --prefix="$_prefix" --libdir=lib --buildtype=release -Dc_link_args="$LDFLAGS $rpath" \
-    -Ddefault_library=shared -Denable_docs=false -Denable_tools=false \
-    -Denable_devtools=false -Denable_examples=false -Dbdj_jar=disabled \
-    -Dembed_udfread=true -Dfontconfig=enabled -Dfreetype=enabled -Dlibxml2=enabled
-  meson compile -C build-bluray
-  DESTDIR="$stage" meson install -C build-bluray
+  echo "== libbluray (CB1 fork, with its BD-J jars)"
+  # CB1 builds the jars for Generic x86_64 (bdj_jar=enabled, apache-ant, a JDK); javac >= 18 makes
+  # Java 8 class files. They install as $_prefix/share/java/libbluray{,-awt}-j2se-<version>.jar,
+  # where libbluray looks first (../share/java next to itself), so Arch's jar is never picked.
+  local jdk=/usr/lib/jvm/java-21-openjdk
+  (
+    export JAVA_HOME=$jdk PATH="$jdk/bin:$PATH"
+    meson setup build-bluray "libbluray-cb1-$_bluray" \
+      --prefix="$_prefix" --libdir=lib --buildtype=release -Dc_link_args="$LDFLAGS $rpath" \
+      -Ddefault_library=shared -Denable_docs=false -Denable_tools=false \
+      -Denable_devtools=false -Denable_examples=false -Dbdj_jar=enabled -Djdk_home=$jdk \
+      -Dembed_udfread=true -Dfontconfig=enabled -Dfreetype=enabled -Dlibxml2=enabled
+    meson compile -C build-bluray
+    DESTDIR="$stage" meson install -C build-bluray
+  )
+  local v; v=$(meson introspect --projectinfo build-bluray | python -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+  test -s "$stage$_prefix/share/java/libbluray-j2se-$v.jar"      # as CB1's post_makeinstall_target
+  test -s "$stage$_prefix/share/java/libbluray-awt-j2se-$v.jar"
   _pc_to_stage
 
   echo "== libdisplay-info $_displayinfo (Kodi's DRM code needs its cta-vic.h)"
@@ -486,7 +680,8 @@ build() {
 package() {
   local stage; stage=$(_stage)
 
-  # the private stack (FFmpeg, libplacebo, libbluray, LightGBM): libraries, headers, pkg-config
+  # the private stack (FFmpeg, libplacebo, libbluray and its BD-J jars, libdisplay-info, LightGBM):
+  # libraries, headers, pkg-config
   mkdir -p "$pkgdir$_prefix"
   cp -a "$stage$_prefix/." "$pkgdir$_prefix/"
   local pc
@@ -512,9 +707,14 @@ package() {
   # licences of the parts
   install -Dm644 "xbmc-$_kodi/LICENSE.md" "$pkgdir/usr/share/licenses/$pkgname/kodi-LICENSE.md"
   install -Dm644 "CB1-$_engine/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/cb1-engine-LICENSE"
+  # the engine's third-party notices (dovi_tool, HDR10+ code, LightGBM, ...)
+  install -d "$pkgdir/usr/share/licenses/$pkgname/cb1-engine-LICENSES"
+  install -m644 "CB1-$_engine/LICENSES/"* "$pkgdir/usr/share/licenses/$pkgname/cb1-engine-LICENSES/"
   install -Dm644 "FFmpeg-$_ffmpeg/COPYING.GPLv3" "$pkgdir/usr/share/licenses/$pkgname/ffmpeg-COPYING.GPLv3"
   install -Dm644 "libplacebo-$_placebo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/libplacebo-LICENSE"
   install -Dm644 "libbluray-cb1-$_bluray/COPYING" "$pkgdir/usr/share/licenses/$pkgname/libbluray-COPYING"
+  # the BD-J jar bundles the core of ASM 5.0.4 (BSD-3-Clause)
+  install -Dm644 "libbluray-cb1-$_bluray/contrib/asm/LICENSE.txt" "$pkgdir/usr/share/licenses/$pkgname/libbluray-asm-LICENSE.txt"
   install -Dm644 "lightgbm-$_lightgbm/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/lightgbm-LICENSE"
   install -Dm644 "libdisplay-info-$_displayinfo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/libdisplay-info-LICENSE"
 }

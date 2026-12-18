@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Act I — check, at a CB1 update, that the CB1 settings Act I writes still mean the same.
+
+    act1-dv-settings-check OLD NEW
+
+OLD and NEW: two kodi-act1-dv packages (.pkg.tar.zst) or installed prefixes
+(e.g. /opt/kodi-act1-dv). For every `dvbridge.*` id that bin/act1-dv writes it compares
+CB1's definition (type, default, Kodi settings level, options and their labels, range,
+dependencies) between the two builds, checks that each value act1-dv can write is still an
+option, that NEW's kodi.bin still reads the id, and lists the dvbridge ids that appeared or
+disappeared. Read-only. Decisions and the last results: pkg/kodi-act1-dv/README.md,
+"Act I's settings in CB1's Kodi".
+"""
+import importlib.machinery, importlib.util, os, re, subprocess, sys, tempfile
+import xml.etree.ElementTree as ET
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SETTINGS = "share/kodi/system/settings/settings.xml"
+STRINGS = "share/kodi/addons/resource.language.en_gb/resources/strings.po"
+KODI_BIN = "lib/kodi/kodi.bin"
+
+
+def act1_dv():
+    """bin/act1-dv as a module: its tables are the values Act I can write."""
+    sys.dont_write_bytecode = True     # no __pycache__ next to bin/act1-dv
+    path = os.path.join(HERE, "../bin/act1-dv")
+    loader = importlib.machinery.SourceFileLoader("act1_dv", path)
+    spec = importlib.util.spec_from_loader("act1_dv", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def written_values():
+    m = act1_dv()
+    vals = lambda table: sorted({str(v) for v in table.values()})
+    return {
+        "dvbridge.outputmode": vals(m.OUTPUTMODE),
+        "dvbridge.hdr10method": ["0", "1", "2"],      # act1-dv kodi(): rendering / LLDV ref / HDR10+
+        "dvbridge.hdr10plussource": vals(m.HDR10PLUS_SOURCE),
+        "dvbridge.hybridsource": vals(m.HYBRID_SOURCE),
+        "dvbridge.expertpeak": "peak", "dvbridge.tvpeak": "peak",
+        "dvbridge.expertblack": vals(m.EXPERT_BLACK), "dvbridge.tvpanel": vals(m.TV_PANEL),
+        "dvbridge.expertgamut": vals(m.GAMUT), "dvbridge.tvgamut": vals(m.GAMUT),
+        "dvbridge.displaytargetpeak": "off",           # 0 = off (pkg/kodi-act1-dv/README.md)
+    }
+
+
+def prefix_of(arg, tmp):
+    """An installed prefix as is; a package extracted (only the files needed) into tmp."""
+    if os.path.isdir(arg):
+        return arg
+    out = os.path.join(tmp, os.path.basename(arg))
+    os.makedirs(out)
+    members = [f"opt/kodi-act1-dv/{p}" for p in (SETTINGS, STRINGS, KODI_BIN)]
+    subprocess.run(["bsdtar", "-xf", arg, "-C", out, *members], check=True)
+    return os.path.join(out, "opt/kodi-act1-dv")
+
+
+def strings_po(path):
+    s, ctx = {}, None
+    for line in open(path, encoding="utf-8"):
+        m = re.match(r'msgctxt "#(\d+)"', line)
+        if m:
+            ctx = int(m.group(1))
+            continue
+        m = re.match(r'msgid "(.*)"', line)
+        if m and ctx is not None:
+            s[ctx] = m.group(1)
+            ctx = None
+    return s
+
+
+def definitions(prefix):
+    st = strings_po(os.path.join(prefix, STRINGS))
+    lab = lambda x: st.get(int(x), x) if x and x.isdigit() else x
+    out = {}
+    for s in ET.parse(os.path.join(prefix, SETTINGS)).iter("setting"):
+        sid = s.get("id") or ""
+        if not sid.startswith("dvbridge."):
+            continue
+        d = {"type": s.get("type"), "label": lab(s.get("label")),
+             "default": (s.findtext("default") or "").strip(),
+             "level": (s.findtext("level") or "").strip()}
+        c = s.find("constraints")
+        if c is not None:
+            opts = c.find("options")
+            if opts is not None:
+                d["options"] = ("dynamic:" + opts.text.strip()) if (opts.text or "").strip() else \
+                    {o.text.strip(): lab(o.get("label")) for o in opts.findall("option")}
+            for k in ("minimum", "step", "maximum"):
+                if c.find(k) is not None:
+                    d[k] = c.findtext(k).strip()
+        deps = s.find("dependencies")
+        if deps is not None:
+            d["dependencies"] = re.sub(r"\s+", " ", ET.tostring(deps, encoding="unicode")).strip()
+        out[sid] = d
+    return out
+
+
+def main(argv):
+    if len(argv) != 3:
+        sys.exit("usage: act1-dv-settings-check OLD NEW (packages or installed prefixes)")
+    problems = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        old_p, new_p = prefix_of(argv[1], tmp), prefix_of(argv[2], tmp)
+        old, new = definitions(old_p), definitions(new_p)
+        binary = subprocess.run(["strings", os.path.join(new_p, KODI_BIN)], capture_output=True,
+                                text=True).stdout.splitlines()
+    read_ids = {line for line in binary if line.startswith("dvbridge.")}
+    for sid, vals in written_values().items():
+        o, n = old.get(sid), new.get(sid)
+        print(f"== {sid}")
+        if n is None:
+            print("   *** MISSING in NEW ***")
+            problems += 1
+            continue
+        if sid not in read_ids:
+            print("   *** NEW kodi.bin does not contain this id: check whether CB1 still reads it ***")
+            problems += 1
+        if o is None:
+            print("   (not in OLD)")
+        for k in sorted(set(o or {}) | set(n)):
+            if o is not None and o.get(k) != n.get(k):
+                print(f"   changed {k}: {o.get(k)!r} -> {n.get(k)!r}")
+        if vals == "off":
+            print(f"   range {n.get('minimum')}..{n.get('maximum')}, default {n['default']}; "
+                  "act1-dv writes 0 (off: CB1 applies it only from 50 nits)")
+            continue
+        if vals == "peak":
+            print(f"   range {n.get('minimum')}..{n.get('maximum')}, default {n['default']}; "
+                  "act1-dv writes 0 or 50-10000")
+            continue
+        opts = n.get("options")
+        if isinstance(opts, dict):
+            for v in vals:
+                label = opts.get(v)
+                print(f"   act1-dv {v}: {label}" if label else f"   *** act1-dv {v}: NOT AN OPTION ***")
+                problems += label is None
+        else:
+            print(f"   options: {opts} (check by hand)")
+    added = sorted(set(new) - set(old))
+    removed = sorted(set(old) - set(new))
+    print("== dvbridge ids new in NEW:")
+    for sid in added:
+        d = new[sid]
+        print(f"   {sid}: type {d['type']}, level {d['level']}, default {d['default']!r}, "
+              f"label {d['label']!r}, options {d.get('options', '-')}")
+    print("== dvbridge ids gone in NEW:", ", ".join(removed) or "none")
+    print(f"== {problems} problem(s); read every 'changed' line and every new id against the README")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
