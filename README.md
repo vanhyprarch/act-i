@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://vanhyprarch.it/acti/">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2027.01">Release notes</a> ·
+  <a href="https://github.com/vanhyprarch/act-i/releases">Release notes</a> ·
   <a href="TECHNICAL.md">Technical overview</a>
 </p>
 
