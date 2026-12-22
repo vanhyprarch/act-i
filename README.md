@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>2027.01</strong> · x86_64 · GPL-2.0-only
+  <strong>2027.01.1</strong> · x86_64 · GPL-2.0-only
 </p>
 
 <p align="center">
@@ -126,8 +126,8 @@ or soundbar on HDMI. Act I was developed on an Acemagician T8 Plus (Intel N100) 
 TV, and on a Minisforum UM870 (AMD Radeon 780M, HDMI 2.1) with a Samsung QLED TV and a Sonos
 soundbar.
 
-1. **Download the ISO**: [act1-2027.01-x86_64.iso](https://vanhyprarch.it/acti/iso/act1-2027.01-x86_64.iso)
-   (5.0 GB, [SHA-256](https://vanhyprarch.it/acti/iso/act1-2027.01-x86_64.iso.sha256)).
+1. **Download the ISO**: [act1-2027.01.1-x86_64.iso](https://vanhyprarch.it/acti/iso/act1-2027.01.1-x86_64.iso)
+   (5.0 GB, [SHA-256](https://vanhyprarch.it/acti/iso/act1-2027.01.1-x86_64.iso.sha256)).
 2. Copy it to a [Ventoy](https://www.ventoy.net) stick, or write it to a USB stick.
 3. Boot it and choose **Try Act I** to run it live from the stick, without touching the disk,
    or **Install Act I** to erase the disk you choose and install. Everything comes from the stick:
