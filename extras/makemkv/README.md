@@ -20,7 +20,8 @@ evaluation period and any purchase are between you and MakeMKV's authors.
    makepkg -si
    ```
 
-   The first run stops and shows where MakeMKV's licence is. Read it; if you accept it, run:
+   `makepkg` downloads MakeMKV's official sources from makemkv.com (about 25 MB; the box needs
+   internet), checks them against the recipe, builds and installs. The first run stops and shows where MakeMKV's licence is. Read it; if you accept it, run:
 
    ```
    MAKEMKV_ACCEPT_EULA=yes makepkg -si

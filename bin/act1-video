@@ -19,6 +19,14 @@
                                    the TV's own EDID (profile off). CB1 chooses the HDMI format
                                    itself, and TV-led Dolby Vision needs RGB 8-bit at every
                                    rate, which the automatic profile's 4:2:0-only 4K50/60 forbids
+    Before Kodi (dv), every GPU: the output's colour state goes back to what a fresh boot has
+    (reset_kms): the menu's Hyprland leaves max bpc at 10 (bitdepth = 10) and its own CTM (and
+    HDR metadata, gamma LUTs) behind, and Kodi inherited them. With CB1 R2.2.1 that broke HDR10
+    on NVIDIA: Auto deep colour then asks the driver for exactly 10 bpc (refused), and the
+    leftover CTM gave a black picture (docs/STATUS.md 2026-12-22; LibreELEC, where CB1 is tested,
+    starts from the driver's defaults). Moonlight on KMS (media) keeps the menu's state on
+    purpose: max bpc 10 is its tested condition (4K120 VRR HDR on AMD); the driver's maximum
+    (16 on AMD) is untested there.
 
 Formats (F): auto | rgb10 | y420 | rgb8 | off. Automatic = the best format that fits
 each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit); off = Act I does not
@@ -124,6 +132,104 @@ def driver_modes():
         return None
     finally:
         os.close(fd)
+
+
+class _Res(ctypes.Structure):                              # drmModeRes, its first fields
+    _fields_ = [("count_fbs", ctypes.c_int), ("fbs", ctypes.POINTER(ctypes.c_uint32)),
+                ("count_crtcs", ctypes.c_int), ("crtcs", ctypes.POINTER(ctypes.c_uint32))]
+
+
+class _Props(ctypes.Structure):                            # drmModeObjectProperties
+    _fields_ = [("count_props", ctypes.c_uint32), ("props", ctypes.POINTER(ctypes.c_uint32)),
+                ("prop_values", ctypes.POINTER(ctypes.c_uint64))]
+
+
+class _Prop(ctypes.Structure):                             # drmModePropertyRes, its first fields
+    _fields_ = [("prop_id", ctypes.c_uint32), ("flags", ctypes.c_uint32), ("name", ctypes.c_char * 32),
+                ("count_values", ctypes.c_int), ("values", ctypes.POINTER(ctypes.c_uint64))]
+
+
+OBJ_CONNECTOR, OBJ_CRTC = 0xc0c0c0c0, 0xcccccccc
+PROP_RANGE = 1 << 1
+
+
+def reset_kms():
+    """Give the TV's output the colour state of a fresh boot before Kodi drives the screen: on the
+    connector max bpc at the driver's maximum (its default), no HDR metadata, Colorspace Default;
+    on every CRTC no CTM, no gamma / degamma LUT, VRR off. Hyprland leaves its own values (max bpc 10 from bitdepth = 10, a CTM, SDR
+    metadata) and nobody resets them: CB1's Kodi then starts from them (STATUS 2026-12-22).
+    Works only while no program controls the screen (between the menu and the app); returns a
+    line for the session log."""
+    conn = hw("CONNECTOR")
+    paths = glob.glob(f"/sys/class/drm/card*-{conn}") if conn else []
+    if not paths:
+        return "colour state: no TV connector"
+    card = "/dev/dri/" + os.path.basename(paths[0]).split("-")[0]
+    try:
+        cid = int(open(os.path.join(paths[0], "connector_id")).read())
+        fd = os.open(card, os.O_RDWR | os.O_CLOEXEC)
+    except (OSError, ValueError) as e:
+        return f"colour state: {e}"
+    drm = ctypes.CDLL("libdrm.so.2")
+    drm.drmModeGetResources.argtypes, drm.drmModeGetResources.restype = [ctypes.c_int], ctypes.POINTER(_Res)
+    drm.drmModeFreeResources.argtypes = [ctypes.POINTER(_Res)]
+    drm.drmModeObjectGetProperties.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
+    drm.drmModeObjectGetProperties.restype = ctypes.POINTER(_Props)
+    drm.drmModeFreeObjectProperties.argtypes = [ctypes.POINTER(_Props)]
+    drm.drmModeGetProperty.argtypes, drm.drmModeGetProperty.restype = [ctypes.c_int, ctypes.c_uint32], ctypes.POINTER(_Prop)
+    drm.drmModeFreeProperty.argtypes = [ctypes.POINTER(_Prop)]
+    drm.drmModeObjectSetProperty.argtypes = [ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32,
+                                             ctypes.c_uint32, ctypes.c_uint64]
+    done, failed = [], []
+
+    def reset(obj, kind, label, wanted):
+        """wanted: {property name: value, or "max" for a range's maximum}"""
+        props = drm.drmModeObjectGetProperties(fd, obj, kind)
+        if not props:
+            return
+        try:
+            for i in range(props.contents.count_props):
+                prop = drm.drmModeGetProperty(fd, props.contents.props[i])
+                if not prop:
+                    continue
+                try:
+                    name = prop.contents.name.decode(errors="replace")
+                    if name not in wanted:
+                        continue
+                    value = wanted[name]
+                    if value == "max":
+                        if not prop.contents.flags & PROP_RANGE or prop.contents.count_values < 2:
+                            continue
+                        value = prop.contents.values[1]
+                    now = props.contents.prop_values[i]
+                    if now == value:
+                        continue
+                    if drm.drmModeObjectSetProperty(fd, obj, kind, prop.contents.prop_id, value) == 0:
+                        done.append(f"{label} {name} {now} → {value}")
+                    else:
+                        failed.append(f"{label} {name}")
+                finally:
+                    drm.drmModeFreeProperty(prop)
+        finally:
+            drm.drmModeFreeObjectProperties(props)
+
+    try:
+        reset(cid, OBJ_CONNECTOR, conn, {"max bpc": "max", "HDR_OUTPUT_METADATA": 0, "Colorspace": 0})
+        res = drm.drmModeGetResources(fd)
+        if res:
+            try:
+                for k in range(res.contents.count_crtcs):
+                    crtc = res.contents.crtcs[k]
+                    reset(crtc, OBJ_CRTC, f"CRTC {crtc}",
+                          {"CTM": 0, "GAMMA_LUT": 0, "DEGAMMA_LUT": 0, "VRR_ENABLED": 0})
+            finally:
+                drm.drmModeFreeResources(res)
+    finally:
+        os.close(fd)
+    msg = "colour state reset: " + ("; ".join(done) if done else "nothing to change")
+    if failed:
+        msg += " — not changed (another program controls the screen?): " + ", ".join(failed)
+    return msg
 
 
 def tv():
@@ -364,6 +470,8 @@ def session(which):
         print((r.stdout or r.stderr).strip())
     else:
         print(f"{vendor} graphics: the driver chooses the colour format")
+    if which == "dv":
+        print(reset_kms())
     if which == "menu":
         _, info, err = tv()
         m = menu_mode(info, s)
