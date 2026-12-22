@@ -129,7 +129,9 @@ hl.window_rule({
 
 -- Moonlight inside Hyprland (NVIDIA only: bin/act1-moonlight --hyprland; on Intel / AMD it runs
 -- on KMS): every Moonlight window fullscreen — the stream opens a window of its own, and
--- Hyprland switches the TV to HDR only for a fullscreen window. "game" for the TV's game mode.
+-- Hyprland switches the TV to HDR only for a fullscreen window (bin/act1-moonlight turns the
+-- automatic HDR switch on while Moonlight runs). "game" for the TV's game mode.
+-- Before changing this or updating Moonlight / NVIDIA / Hyprland: TECHNICAL.md "Moonlight on NVIDIA".
 hl.window_rule({
     name       = "act1-moonlight",
     match      = { class = "com.moonlight_stream.Moonlight" },

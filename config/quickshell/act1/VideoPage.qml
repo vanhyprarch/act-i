@@ -1,5 +1,5 @@
 // Act I — Settings → Device Settings → Video: resolution and frame rate of the menu,
-// HDMI colour format, and whether Jellyfin, Plex and Moonlight follow them
+// HDMI colour format, and whether Moonlight follows them (Jellyfin, Plex and Kodi never do)
 // (bin/act1-video). A change applies at once and goes back by itself unless it is
 // confirmed within 15 s (a mode the TV cannot show must not leave it black).
 import QtQuick
@@ -29,6 +29,8 @@ FocusScope {
     readonly property var vendorNames: ({ intel: "Intel graphics", amd: "AMD graphics", nvidia: "NVIDIA graphics" })
     readonly property var menuMode: info.modes.find(m => m.id === info.menu_mode) || null
     readonly property bool manual: info.settings.mode !== "auto" || info.settings.format !== "auto"
+    // NVIDIA: resolution and frame rate only, the graphics driver chooses the color format
+    readonly property bool formats: info.formats !== false
 
     function resName(h) { return h === 2160 ? "4K" : h + "p"; }
     function modeLabel(m) { return m ? resName(m.h) + " · " + m.hz + " Hz" : "—"; }
@@ -51,14 +53,15 @@ FocusScope {
         if (mode === "main") {
             const r = [{ key: "mode", icon: "aspect_ratio", title: "Resolution and Frame Rate",
                          subtitle: "Of the Act I menu and apps",
-                         value: (info.settings.mode === "auto" ? "Automatic · " : "") + modeLabel(menuMode) },
-                       { key: "format", icon: "palette", title: "HDMI Color Format",
-                         subtitle: "How the picture is sent to the TV", value: formatValue() }];
+                         value: (info.settings.mode === "auto" ? "Automatic · " : "") + modeLabel(menuMode) }];
+            if (!formats) return r;
+            r.push({ key: "format", icon: "palette", title: "HDMI Color Format",
+                     subtitle: "How the picture is sent to the TV", value: formatValue() });
             if (manual)
-                r.push({ key: "media", icon: "movie", title: "Apply to Multimedia Servers and Moonlight",
+                r.push({ key: "media", icon: "sports_esports", title: "Apply to Moonlight",
                          subtitle: info.settings.media === "on"
-                                   ? "On: Jellyfin, Plex and Moonlight also use the settings above"
-                                   : "Off: they choose the best mode and format by themselves",
+                                   ? "On: Moonlight also uses the settings above"
+                                   : "Off: Moonlight chooses the best mode and format by itself",
                          toggle: true, on: info.settings.media === "on" });
             return r;
         }
@@ -72,9 +75,10 @@ FocusScope {
                 const res = resulting(m, f);
                 const lost = f !== "auto" && f !== "off" && res !== f;
                 r.push({ key: m.id, icon: "", title: modeLabel(m),
-                         subtitle: m.w + " × " + m.h + "   ·   " + (lost ? fmtNames[f] + " not possible: " + fmtNames[res]
-                                   : f === "off" ? "Format chosen by the driver" : fmtNames[res]),
-                         warn: lost, chosen: info.settings.mode === m.id });
+                         subtitle: m.w + " × " + m.h + (!formats ? ""
+                                   : "   ·   " + (lost ? fmtNames[f] + " not possible: " + fmtNames[res]
+                                   : f === "off" ? "Format chosen by the driver" : fmtNames[res])),
+                         warn: formats && lost, chosen: info.settings.mode === m.id });
             }
             return r;
         }
@@ -269,14 +273,15 @@ FocusScope {
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.WordWrap
             text: !page.loaded ? ""
-                  : !page.info.supported
-                    ? (page.info.vendor === "nvidia" ? "Not supported yet on NVIDIA graphics: the graphics driver chooses the mode and format."
-                       : "Not available: no TV found on HDMI, or graphics not supported.")
+                  : !page.info.supported ? "Not available: no TV found on HDMI, or graphics not supported."
                   : page.mode === "mode" ? "The menu keeps the same layout at every resolution. After a change, press Enter within 15 s to keep it."
+                  : !page.formats ? "Applies to the Act I menu, apps and Moonlight. Jellyfin, Plex and Kodi choose the best mode by "
+                                    + "themselves. The NVIDIA graphics driver chooses the HDMI color format."
                   : page.mode === "format" ? "10-bit gives smoother gradients and better HDR. YCbCr 4:2:0 fits 10-bit into a link without "
                                              + "enough bandwidth for RGB 10-bit; video and games look the same, small coloured text a little softer."
-                  : "Applies to the Act I menu and apps. Jellyfin, Plex and Moonlight choose the best mode and format by "
-                    + "themselves, unless they are set to follow these settings."
+                  : "Applies to the Act I menu and apps. Moonlight chooses the best mode and format by itself, unless "
+                    + "it is set to follow these settings. Jellyfin, Plex and Kodi always choose the best mode and format "
+                    + "by themselves."
             color: Theme.textMuted
             font { family: Theme.font; pixelSize: 20 }
         }

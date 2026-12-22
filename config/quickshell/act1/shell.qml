@@ -1,7 +1,7 @@
 // Act I — main menu (Quickshell 0.3)
 // Full-screen layer surface. Pages: home (app tiles Jellyfin / Plex / Moonlight +
 // settings + power buttons), Settings → Device Settings (Bluetooth
-// controllers, video, audio, network, system time) and Multimedia Servers (with Dolby Vision Settings). Keyboard driven.
+// controllers, video, audio, network, system time) and Jellyfin and Plex (with Dolby Vision and HDR10+ Settings), Kodi. Keyboard driven.
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -180,9 +180,11 @@ ShellRoot {
                   subtitle: "Reorder, hide, remove and update apps; optional HDR" },
                 { key: "device", icon: "devices", title: "Device Settings",
                   subtitle: "Bluetooth, video, audio, network, keyboard, time" },
-                { key: "media", icon: "video_library", title: "Multimedia Servers",
-                  subtitle: "Playback settings for Jellyfin, Plex and Kodi" },
-                { key: "update", icon: "system_update", title: "Update",
+                { key: "media", icon: "video_library", title: "Jellyfin and Plex",
+                  subtitle: "Playback settings for Jellyfin and Plex" },
+                { key: "kodisettings", iconSource: Qt.resolvedUrl("logos/kodi-icon.svg"), title: "Kodi",
+                  subtitle: "Audio from Device Settings; reset Kodi" },
+                { key: "update", icon: "deployed_code_update", title: "Update",
                   subtitle: "Check for a new version of Act I and install it" }
             ]
             onBack: root.page = "home"
@@ -200,6 +202,8 @@ ShellRoot {
                   subtitle: "Resolution, frame rate and HDMI color format" },
                 { key: "audio", icon: "volume_up", title: "Audio",
                   subtitle: "Output device, channels (2.0, 5.1, 7.1) and volume" },
+                { key: "power", icon: "bedtime", title: "Power Options",
+                  subtitle: "Sleep after a time without input; sleep button on the Home" },
                 { key: "network", icon: "lan", title: "Network",
                   subtitle: "Wi-Fi networks; IPv4: automatic (DHCP) or manual" },
                 { key: "keyboard", icon: "keyboard", title: "Keyboard",
@@ -216,6 +220,12 @@ ShellRoot {
             focus: visible
             onBack: root.page = "settings"
             onOpenPage: name => root.page = name
+        }
+        KodiPage {
+            anchors.fill: parent
+            visible: root.page === "kodisettings"
+            focus: visible
+            onBack: root.page = "settings"
         }
         UpdatePage {
             anchors.fill: parent
@@ -263,6 +273,12 @@ ShellRoot {
         AudioPage {
             anchors.fill: parent
             visible: root.page === "audio"
+            focus: visible
+            onBack: root.page = "device"
+        }
+        PowerPage {
+            anchors.fill: parent
+            visible: root.page === "power"
             focus: visible
             onBack: root.page = "device"
         }

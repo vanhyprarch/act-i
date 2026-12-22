@@ -1,7 +1,7 @@
-// Act I — Settings → Multimedia Servers → Dolby Vision Settings: how CB1's Kodi plays Dolby
-// Vision and HDR10+ in Jellyfin, Plex and Kodi, and the TV's figures for the conversions.
-// Stored and applied by bin/act1-dv (act1-session writes it before each start of Jellyfin,
-// Plex and Kodi).
+// Act I — Settings → Jellyfin and Plex → Dolby Vision and HDR10+ Settings: how CB1's Kodi plays Dolby
+// Vision and HDR10+ in Jellyfin and Plex, and the TV's figures for the conversions.
+// Stored and applied by bin/act1-dv (act1-session writes it before each start of Jellyfin and
+// Plex; the Kodi app gets it once, when it starts from scratch).
 import QtQuick
 import Quickshell.Io
 
@@ -116,13 +116,16 @@ FocusScope {
     Text {
         id: heading
         anchors { left: list.left; top: parent.top; topMargin: 130 }
-        text: "Dolby Vision Settings"
+        text: "Dolby Vision and HDR10+ Settings"
         color: Theme.text
         font { family: Theme.font; pixelSize: 44; weight: Font.Light }
     }
+    // below the heading: beside it there is no room for both (1000 px)
     Text {
-        anchors { right: list.right; baseline: heading.baseline }
-        text: "Jellyfin, Plex and Kodi · applied at their next start"
+        id: subheading
+        anchors { left: list.left; top: heading.bottom; topMargin: 10 }
+        leftPadding: 4
+        text: "Jellyfin and Plex · applied at their next start"
         color: Theme.textMuted
         font { family: Theme.font; pixelSize: 20 }
     }
@@ -134,7 +137,7 @@ FocusScope {
     }
     ListView {
         id: list
-        anchors { horizontalCenter: parent.horizontalCenter; top: heading.bottom; topMargin: 12
+        anchors { horizontalCenter: parent.horizontalCenter; top: subheading.bottom; topMargin: 16
                   bottom: helpText.top; bottomMargin: 16 }
         width: 1000
         spacing: 6

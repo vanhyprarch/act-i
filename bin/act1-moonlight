@@ -44,8 +44,8 @@ export QT_SCALE_FACTOR="$MOONLIGHT_UI_SCALE"
 # otherwise; with MOONLIGHT_VRR=1 it is requested with V-sync on too (no
 # effect where the TV/driver isn't VRR-capable: the property is clamped).
 [[ "${MOONLIGHT_VRR:-1}" == 1 ]] && export DRM_ENABLE_VRR=1
-# Settings → Device Settings → Video: a mode chosen by hand with "Apply to Multimedia
-# Servers and Moonlight" on → Moonlight's screen uses it (Qt EGLFS KMS config; the
+# Settings → Device Settings → Video: a mode chosen by hand with "Apply to Moonlight"
+# (VIDEO_APPLY_MEDIA) on → Moonlight's screen uses it (Qt EGLFS KMS config; the
 # stream keeps the display mode). Otherwise the TV's preferred mode, as always.
 fixed=$(python3 - "$HOME/.config/act1/settings.conf" <<'PY'
 import re, sys

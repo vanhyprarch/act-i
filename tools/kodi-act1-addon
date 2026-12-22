@@ -103,6 +103,37 @@ if os.environ.get("KODI_APP") and os.path.isdir(bundle):
                       + (f", replacing {have}" if have else ""))
         extra.append(addon_id)
 
+# Fixes Act I makes to bundled add-ons once they are unpacked (the zips stay the original
+# ones). Each replaces one exact piece of code and does nothing where it is not found, so an
+# add-on version that changed that code is left alone (and the log says so).
+#   JellyCon saves a hearing-impaired external subtitle as Stream.<title>.<lang>.SDH.<codec>.
+#   Kodi 22 takes the language from the token nearest the extension and accepts ISO 639-3
+#   codes, where "sdh" is Southern Kurdish; its own word for that flag is "impaired"
+#   (xbmc/Util.cpp, EXTERNAL_STREAM_FLAG_WORDS). So English SDH subtitles showed as
+#   Southern Kurdish, and the subtitle language choice did not find them.
+ADDON_FIXES = [
+    ("plugin.video.jellycon", "resources/lib/play_utils.py",
+     "language = '{}.SDH'.format(language)", "language = '{}.impaired'.format(language)",
+     "hearing-impaired subtitles marked .impaired (Kodi 22 reads .SDH as Southern Kurdish)"),
+]
+for addon_id, rel, old, new, what in ADDON_FIXES:
+    path = os.path.join(kodi_data, "addons", addon_id, rel)
+    try:
+        with open(path, encoding="utf-8") as f:
+            code = f.read()
+    except OSError:
+        continue                                    # not in this Kodi
+    if new in code:
+        continue                                    # already fixed
+    if code.count(old) != 1:
+        print(f"{addon_id}: fix not applied, its code has changed ({what})")
+        continue
+    with open(path + ".act1-new", "w", encoding="utf-8") as f:
+        f.write(code.replace(old, new))
+    shutil.copymode(path, path + ".act1-new")
+    os.replace(path + ".act1-new", path)
+    print(f"{addon_id}: fixed {what}")
+
 dbdir = os.path.join(kodi_data, "userdata/Database")
 dbs = sorted(glob.glob(os.path.join(dbdir, "Addons*.db")))
 if not dbs:   # before Kodi's first start: create it, so our add-ons start enabled

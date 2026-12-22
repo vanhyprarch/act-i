@@ -34,7 +34,9 @@ evaluation period and any purchase are between you and MakeMKV's authors.
 
    This starts MakeMKV's evaluation period (or uses your key). On a drive that supports it,
    the output includes *Using LibreDrive mode*, which UHD Blu-ray discs need.
-4. Open **Kodi**, choose **Disc → Play disc**.
+4. Open **Kodi**, choose **Disc → Play disc**. The first 4K (UHD) disc can take a few minutes to
+   start: MakeMKV first downloads its keys for UHD discs (kept in `~/.MakeMKV`). After that, discs
+   start in seconds.
 
 A registration key, if you buy one: `makemkvcon reg <key>`.
 

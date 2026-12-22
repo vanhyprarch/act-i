@@ -1,22 +1,25 @@
 # kodi-act1-dv — Kodi 22 with LibreELEC × CB1's native Dolby Vision
 
-Act I's Dolby Vision support (Settings → Device Settings → Experimental Features). Installs in
-`/opt/kodi-act1-dv`, next to Act I's `kodi-gles`, and changes nothing outside that folder (its
-licences go to `/usr/share/licenses/kodi-act1-dv`). Part of Act I's package list: every box has it; Jellyfin, Plex and Kodi use it while the Dolby Vision kernel runs.
+Act I's Kodi (since 2026.12-beta the only one, for Jellyfin, Plex and Kodi), with CB1's Dolby
+Vision. Installs in `/opt/kodi-act1-dv` and changes nothing outside that folder (its licences go
+to `/usr/share/licenses/kodi-act1-dv`).
 
 ## What it builds (one package, in this order)
-Everything follows libreelec-CB1 tag `R2.2.0` (commit `93e1396a0bb801f5b39be2d640ef6bcce97b564b`),
-`Generic` / x86_64 / GBM; every archive has the sha256 that CB1's recipes pin.
+Everything follows libreelec-CB1 tag `R2.2.1` (commit `8819e4392c307b2fd9c960e08f3342736565f716`),
+`Generic` / x86_64 / GBM; every archive has the sha256 that CB1's recipes pin. Since R2.2.1 CB1
+applies no overlay patches: its Kodi and libplacebo forks and its engine commit carry them
+(R2.2.0 had 170 Kodi overlays and 14 libplacebo overlays; the R2.2.1 Kodi fork differs from
+R2.2.0's patched tree in 54 files, the libplacebo fork in 9).
 
 | Part | Source | On top |
 | --- | --- | --- |
 | LightGBM 4.7.0 (HDR10 AI estimator) | PyPI sdist | — |
 | FFmpeg 9.0.2 | `CroqueMr/FFmpeg` @ `189ee04` (CB1's Generic series inside) | LibreELEC's configure set + VAAPI, libdrm, dav1d; no programs |
-| libplacebo 7.387.0 | `CroqueMr/libplacebo` @ `5f00846` | CB1's 14 overlays (`libplacebo-cb1-*.patch`), OpenGL/GLES, no Vulkan |
+| libplacebo 7.387.0 | `CroqueMr/libplacebo` @ `9b7da4b` (CB1's changes inside) | OpenGL/GLES, no Vulkan |
 | libbluray 1.5.2 | `CroqueMr/libbluray-cb1` @ `dfd20f2` + libudfread `139a219` (its submodule) | with CB1's BD-J jars (Blu-ray Java menus), as CB1 builds it for Generic x86_64 |
 | libdisplay-info 0.4.0 | freedesktop release (CB1's version; Arch has 0.3.0, without `cta-vic.h`) | — |
-| Kodi 22.0 RC2 | `CroqueMr/xbmc` @ `1efdf90` (CB1's GBM series inside) | CB1's 170 overlays (`kodi-*.patch`, "cb1-v2") |
-| CB1 Dolby Vision engine 2.0 | `CroqueMr/CB1` @ `fbb38da` | none (R2.2.0 has no patch series for this commit); compiled into Kodi (`dvbridge_core`) |
+| Kodi 22.0 RC2 | `CroqueMr/xbmc` @ `ba026b1` (CB1's GBM series and "cb1-v2" changes inside) | — |
+| CB1 Dolby Vision engine 2.0 | `CroqueMr/CB1` @ `6d32d75` | none (no patch series for this commit); compiled into Kodi (`dvbridge_core`) |
 
 Kodi's internal libraries (libdvdcss/nav/read, crossguid, fstrcmp, flatbuffers 23.3.3, udfread
 1.2.0) come from Kodi's own pins (mirrors.kodi.tv); the rest are Arch's packages.
@@ -35,12 +38,13 @@ Kodi's internal libraries (libdvdcss/nav/read, crossguid, fstrcmp, flatbuffers 2
   the `cb1-boot-target` helper behind R2.2.0's "restart into a UEFI target", hidden without it)
   are not packaged; CB1 NScale is not included (not free software).
 - Arch's CA bundle linked as Kodi's `cacert.pem` (as Arch's kodi does).
-- Build fix (R2.2.0): CB1's `0161-tv-led-menu-output` adds the folder of the generated
-  `DVBridgeShaders.h` to `windowing/gbm` as `${CMAKE_BINARY_DIR}/xbmc/cores/VideoPlayer/VideoRenderers`,
-  but Kodi generates it in the videorenderers library's build folder
-  (`build/cores/VideoPlayer/videorenderers`): `GuiOutputPicture.cpp` failed with "No such file".
-  `prepare()` points that include at `$<TARGET_PROPERTY:videorenderers,BINARY_DIR>` (and stops if
-  CB1's line changes).
+- Build fix, R2.2.0 only: CB1's `0161-tv-led-menu-output` added the folder of the generated
+  `DVBridgeShaders.h` to `windowing/gbm` as `${CMAKE_BINARY_DIR}/xbmc/cores/VideoPlayer/VideoRenderers`
+  while Kodi generates it in `build/cores/VideoPlayer/videorenderers` (`GuiOutputPicture.cpp`
+  failed); prepare() rewrote it. CB1's R2.2.1 fork uses the right folder, so the fix is gone.
+- How these changes fared at R2.2.1: prefix and RPATH, the `/usr/share/cb1` rewrite (3 files of
+  `xbmc/`), the BD-J jars (libbluray unchanged), Arch's CA bundle (`system/certs` still there and
+  removed) and the parts left out all apply as before; only the build fix above was dropped.
 
 ## Act I's settings in CB1's Kodi (check at every CB1 update)
 Act I writes CB1 settings into each DV app's guisettings.xml before every start of Jellyfin DV,
@@ -57,7 +61,7 @@ that the new kodi.bin still reads the id, and lists the dvbridge ids that appear
 Then, after a first start of each DV app, every profile's guisettings.xml must still hold
 act1-dv's values (Kodi resets invalid ones to the default when it saves).
 
-What Act I writes (meanings as of R2.2.0; the panel's choices → CB1):
+What Act I writes (meanings as of R2.2.1; the panel's choices → CB1):
 
 | Id | Values act1-dv writes | CB1's meaning |
 | --- | --- | --- |
@@ -80,6 +84,13 @@ Decisions and findings, with dates (read them again when CB1 changes these areas
   option 10 relabelled ("HDR10+ to Dolby Vision LLDV" → "Dolby Vision LLDV Rendering"; Act I does
   not use 10); `expertpeak`, `expertblack`, `expertgamut` moved from Kodi settings level 0 to 3
   (Expert: hidden in Kodi's menu at the Standard level; still read, and Act I writes them anyway).
+- 2026-12-22, R2.2.0 → R2.2.1 (tool above, the two packages built on the build PC): 0 problems;
+  the eleven ids act1-dv writes are unchanged and still read by kodi.bin; no id gone. New, not
+  written by Act I: `dvbridge.hdr10nativeformat` ("HDR10 Native": 0 Auto (default), 1 YCbCr
+  4:4:4 10-bit, 3 YCbCr 4:2:2 10-bit, 2 YCbCr 4:2:2 12-bit; level 3, hidden in Kodi's settings,
+  set from the playback menu's output formats; it pairs with kernel patch 9996 and NVIDIA patch
+  9023). Default Auto keeps R2.2.0's behaviour. Kodi's own 18 ids written by act1-media /
+  act1-audio / kodi-settings.py all exist in R2.2.1 (Kodi base unchanged, 22.0 RC2).
 - 2026-12-18, **Display target kept off** (the user's decision). R2.2.0 added
   `dvbridge.displaytargetpeak` / `displaytargetblack` / `displaytargetgamut` (level 3, no label in
   Kodi's menu, set only from CB1 Studio; defaults 0 / 0 / 2). Once its peak is set (50-10000 nits)

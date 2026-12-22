@@ -14,13 +14,12 @@ licenses.
 | `pkg/kodi/kodi-python-threadstate.patch` | Kodi: Python thread state fixes | Kodi upstream (xbmc/xbmc#27320, #27365), backported by Flathub tv.kodi.Kodi | GPL-2.0-or-later (Kodi) |
 | `pkg/kodi/kodi-alsa-unknown-chmap.patch` | Kodi: standard channel layout when ALSA reports an all-unknown channel map | Act I | GPL-2.0-or-later (it modifies Kodi) |
 | `pkg/linux-act1-dv/PKGBUILD`, `pkg/linux-act1-dv/config.x86_64` | build recipe and configuration of the Dolby Vision kernel (`linux-act1-dv`) | Arch Linux's `linux` package (Jan Alexander Steffens), changed by Act I | 0BSD (Arch packaging, as `pkg/kodi/LICENSE`) |
-| `pkg/linux-act1-dv/*.patch` (58) | Intel/AMD display, HDMI, Dolby Vision, HDR10+ and 3D patches | LibreELEC × CB1 R2.2.0 (github.com/CroqueMr/libreelec-CB1, commit 93e1396a), unchanged | GPL-2.0-only (Linux; CB1's changes keep the MIT/GPL-2.0-compatible notices of the files they touch) |
-| `pkg/kodi-act1-dv/PKGBUILD` | build recipe of the Dolby Vision Kodi (`kodi-act1-dv`) and its private libraries | Act I, based on `pkg/kodi` (Arch's kodi) and LibreELEC × CB1 R2.2.0's package files | 0BSD (as `pkg/kodi/LICENSE`) |
-| `pkg/kodi-act1-dv/kodi-*.patch` (170), `libplacebo-cb1-*.patch` (14) | CB1's patches to its Kodi fork and to libplacebo | LibreELEC × CB1 R2.2.0, unchanged | GPL-2.0-or-later (Kodi); libplacebo additions GPL-2.0-or-later / LGPL-2.1-or-later per file |
-| `pkg/nvidia-open-act1-dv/PKGBUILD` | build recipe of the NVIDIA open kernel modules for Act I's kernel (`nvidia-open-act1-dv`) | Act I, based on Arch Linux's `nvidia-open` package and LibreELEC × CB1 R2.2.0's package file | 0BSD (as `pkg/kodi/LICENSE`) |
-| `pkg/nvidia-open-act1-dv/nvidia-open-kernel-modules-*.patch` (22) | CB1's patches to NVIDIA's open kernel modules: deep colour, Dolby Vision, HDR10+, LLDV, 4:2:2 12-bit | LibreELEC × CB1 R2.2.0, unchanged | MIT OR GPL-2.0-only (NVIDIA's open kernel modules) |
-| `pkg/egl-gbm-act1/PKGBUILD`, `15_nvidia_gbm.json`, `egl-gbm-9000-hook-safety.patch` | build recipe of NVIDIA's GBM EGL platform library with CB1's patch | Act I, based on Arch Linux's `egl-gbm` package (recipe, JSON); patch: LibreELEC × CB1 R2.2.0 (Hades), unchanged | recipe 0BSD; JSON and patch MIT (egl-gbm) |
-| `pkg/libva-nvidia-driver-act1/PKGBUILD`, `*.patch` (2) | build recipe of CB1's VA-API driver for NVIDIA and CB1's two patches to it | Act I, based on Arch Linux's `libva-nvidia-driver` package; patches: LibreELEC × CB1 R2.2.0, unchanged | recipe 0BSD; patches MIT (nvidia-vaapi-driver) |
+| `pkg/linux-act1-dv/*.patch` (63) | Intel/AMD display, HDMI, Dolby Vision, HDR10+ and 3D patches, plus CB1's MediaTek Wi-Fi, iMON and suspend patches | LibreELEC × CB1 R2.2.1 (github.com/CroqueMr/libreelec-CB1, commit 8819e439), unchanged | GPL-2.0-only (Linux; CB1's changes keep the MIT/GPL-2.0-compatible notices of the files they touch) |
+| `pkg/kodi-act1-dv/PKGBUILD` | build recipe of the Dolby Vision Kodi (`kodi-act1-dv`) and its private libraries | Act I, based on `pkg/kodi` (Arch's kodi) and LibreELEC × CB1 R2.2.1's package files | 0BSD (as `pkg/kodi/LICENSE`) |
+| `pkg/nvidia-open-act1-dv/PKGBUILD` | build recipe of the NVIDIA open kernel modules for Act I's kernel (`nvidia-open-act1-dv`) | Act I, based on Arch Linux's `nvidia-open` package and LibreELEC × CB1 R2.2.1's package file | 0BSD (as `pkg/kodi/LICENSE`) |
+| `pkg/nvidia-open-act1-dv/nvidia-open-kernel-modules-*.patch` (23) | CB1's patches to NVIDIA's open kernel modules: deep colour, Dolby Vision, HDR10+, LLDV, 4:2:2 12-bit | LibreELEC × CB1 R2.2.1, unchanged | MIT OR GPL-2.0-only (NVIDIA's open kernel modules) |
+| `pkg/egl-gbm-act1/PKGBUILD`, `15_nvidia_gbm.json`, `egl-gbm-9000-hook-safety.patch` | build recipe of NVIDIA's GBM EGL platform library with CB1's patch | Act I, based on Arch Linux's `egl-gbm` package (recipe, JSON); patch: LibreELEC × CB1 R2.2.0 (the same in R2.2.1) (Hades), unchanged | recipe 0BSD; JSON and patch MIT (egl-gbm) |
+| `pkg/libva-nvidia-driver-act1/PKGBUILD`, `*.patch` (2) | build recipe of CB1's VA-API driver for NVIDIA and CB1's two patches to it | Act I, based on Arch Linux's `libva-nvidia-driver` package; patches: LibreELEC × CB1 R2.2.0 (the same in R2.2.1), unchanged | recipe 0BSD; patches MIT (nvidia-vaapi-driver) |
 | `extras/makemkv/ffmpeg9.patch` | MakeMKV's open-source part: build with FFmpeg 9 (used only by the optional recipe the user runs; MakeMKV itself is not in this repository) | AUR package `makemkv` (Fabio Loli) | LGPL-2.1-or-later (makemkv-oss) |
 | `kodi/addons33-schema.sql` | schema of Kodi's add-on database | Kodi | GPL-2.0-or-later |
 | `kodi/skins/skin.act1`, `kodi/skins/skin.act1.jellyfin` | Act I's Kodi skins, built as overrides of Estuary (tools/kodi-act1-skin) | Kodi's Estuary skin, changed by Act I | GPL-2.0-or-later (Estuary) |
@@ -58,7 +57,7 @@ Act I is built from these projects; none of them is part of this repository's co
 | NVIDIA open kernel modules for the rescue kernel (Arch's `nvidia-open` 620.73.04, NVIDIA PCs only) | MIT OR GPL-2.0-only |
 | NVIDIA's userspace driver (Arch's `nvidia-utils` 620.73.04: OpenGL/EGL, GBM backend, NVDEC/CUDA, GSP firmware, nvidia-smi), installed only on NVIDIA PCs, with Arch's `eglexternalplatform` | `nvidia-utils`: proprietary (NVIDIA Software License); `eglexternalplatform`: MIT |
 | Java runtime (Arch's `jre21-openjdk`, for Blu-ray Java menus) | GPL-2.0-only with the Classpath Exception |
-| JellyCon (Kodi add-on for Jellyfin) | GPL-2.0-only |
+| JellyCon (Kodi add-on for Jellyfin), shipped as its original zip; on the box Act I changes one line (hearing-impaired subtitles marked `.impaired` instead of `.SDH`, `tools/kodi-act1-addon`) | GPL-2.0-only |
 | PlexMod for Kodi (`script.plexmod`) | GPL-2.0-only |
 | Kodi Python modules bundled with JellyCon / PlexMod: requests, urllib3, idna, certifi, chardet, six, kodi-six, dateutil, websocket, addon.signals | Apache-2.0, MIT, BSD-3-Clause, MPL-2.0, LGPL-2.1, GPL-3.0 (see each add-on's `addon.xml`) |
 | VacuumTube (YouTube, Flathub `rocks.shy.VacuumTube`) and its Flatpak runtime | MIT; runtime: freedesktop.org components, each with its own license |
@@ -68,7 +67,7 @@ Source code: Arch Linux packages are built from the Arch Linux package sources
 Act I's own builds (`python-bscpylgtv`, `linux-act1-dv`, `kodi-act1-dv`, `nvidia-open-act1-dv`,
 `libva-nvidia-driver-act1`, `egl-gbm-act1`) are built from the recipes and patches in `pkg/` of this
 repository; they fetch their sources at the fixed versions and checksums of LibreELEC × CB1
-R2.2.0 (kernel.org / GitHub tarballs of CroqueMr/xbmc, CroqueMr/CB1, CroqueMr/FFmpeg,
+R2.2.1 (kernel.org / GitHub tarballs of CroqueMr/xbmc, CroqueMr/CB1, CroqueMr/FFmpeg,
 CroqueMr/libplacebo, CroqueMr/libbluray-cb1, NVIDIA/open-gpu-kernel-modules,
 elFarto/nvidia-vaapi-driver, NVIDIA/egl-gbm). Each release also carries the source archive of the packages
 Act I builds itself (`act1-sources-VERSION.tar`: those archives, the recipes and a MANIFEST).

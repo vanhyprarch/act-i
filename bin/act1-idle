@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Act I — sleep (suspend) after a time without input: Settings → Device Settings → Power Options.
+
+    act1-idle          the service (config/systemd/user/act1-idle.service)
+    act1-idle status   JSON: the settings and why the box would not sleep now (for tests)
+
+Settings (settings.conf, written by the menu): SLEEP_ENABLED on|off (default off since
+2027.01: sleep does not work on every PC, the user turns it on), SLEEP_AFTER minutes (default 15).
+
+Inactivity = no key or button pressed and no mouse / touchpad movement on any input device:
+remote, keyboard, mouse, game controller (read from /dev/input, so it counts whatever is on
+screen: the menu, Kodi or Moonlight run outside Hyprland). Controller sticks and motion sensors
+are not counted (they drift); their buttons are.
+Never while something is going on — the time counts again from when it ends:
+  Kodi playing (paused, or idle in the library, counts as inactivity), a window inside Hyprland
+  that keeps the screen awake (YouTube or an app playing a video: idle inhibit), Moonlight
+  streaming, an update running. An SSH login does NOT keep it awake (it could be forgotten open;
+  the user's choice, 2026-12-19): while working on a box over SSH, turn Enable Sleep off.
+When the time is up: the open app is closed (Kodi through JSON-RPC, so Jellyfin and Plex save
+the position; Moonlight on KMS; every window inside Hyprland), then, back at the menu and if
+nobody touched anything meanwhile, systemctl suspend. The box wakes with the keyboard, the
+remote or the mouse (USB receivers; tested on the T8, 2026-12-19).
+Log: ~/.local/state/act1/idle.log
+"""
+import fcntl, glob, json, os, re, select, signal, struct, subprocess, sys, time
+import urllib.request
+
+HOME = os.path.expanduser("~")
+SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
+LOG = os.path.join(HOME, ".local/state/act1/idle.log")
+MOONLIGHT_LOGS = os.path.join(HOME, ".local/state/act1/moonlight-logs")
+KODI_RPC = "http://127.0.0.1:8080/jsonrpc"
+KODI_AUTH = "Basic a29kaTphY3Qx"             # kodi:act1, Act I's own Kodi web server login
+DEFAULT_MINUTES = 15
+
+EV_KEY, EV_REL, EV_ABS = 1, 2, 3
+INPUT_PROP_POINTER, INPUT_PROP_DIRECT, INPUT_PROP_ACCELEROMETER = 0, 1, 6
+BTN_TOUCH = 0x14A
+EVENT = struct.Struct("llHHi")
+
+
+def log(*a):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(map(str, a)) + "\n")
+    except OSError:
+        pass
+
+
+def settings():
+    s = {}
+    try:
+        for line in open(SETTINGS):
+            m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
+            if m:
+                s[m.group(1)] = m.group(2).strip('"')
+    except OSError:
+        pass
+    enabled = s.get("SLEEP_ENABLED", "off") == "on"
+    try:
+        minutes = max(1, int(s.get("SLEEP_AFTER", DEFAULT_MINUTES)))
+    except ValueError:
+        minutes = DEFAULT_MINUTES
+    return enabled, minutes
+
+
+# ---------------------------------------------------------------- input devices
+def ioc_read(nr, size):                       # _IOC(_IOC_READ, 'E', nr, size)
+    return (2 << 30) | (size << 16) | (ord("E") << 8) | nr
+
+
+def bits(fd, nr, size):
+    buf = bytearray(size)
+    try:
+        fcntl.ioctl(fd, ioc_read(nr, size), buf)
+    except OSError:
+        return 0
+    return int.from_bytes(buf, "little")
+
+
+class Device:
+    """One /dev/input/event* node and which of its events count as activity."""
+    def __init__(self, path):
+        self.path = path
+        self.fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            name = bytearray(256)
+            fcntl.ioctl(self.fd, ioc_read(0x06, 256), name)          # EVIOCGNAME
+            self.name = name.split(b"\0", 1)[0].decode(errors="replace")
+        except OSError:
+            self.name = "?"
+        ev = bits(self.fd, 0x20, 4)                                   # EVIOCGBIT(0): event types
+        props = bits(self.fd, 0x09, 4)                                # EVIOCGPROP
+        keys = bits(self.fd, 0x20 + EV_KEY, 96)
+        self.keys = bool(ev & (1 << EV_KEY))
+        self.rel = bool(ev & (1 << EV_REL))
+        # absolute axes count only for touchpads / touchscreens; controller sticks and
+        # motion sensors (accelerometers, gyros) report all the time
+        self.abs = bool(ev & (1 << EV_ABS)) and not props & (1 << INPUT_PROP_ACCELEROMETER) \
+            and bool(props & ((1 << INPUT_PROP_POINTER) | (1 << INPUT_PROP_DIRECT)) or keys >> BTN_TOUCH & 1)
+        # power / lid / sleep buttons and HDMI jacks are not "using the box"
+        if re.search(r"Power Button|Sleep Button|Lid Switch|Video Bus|PC Speaker|HDA |HDMI|gpio-keys", self.name):
+            self.keys = self.rel = self.abs = False
+
+    def useful(self):
+        return self.keys or self.rel or self.abs
+
+    def activity(self):
+        """Read what is pending; True if any of it is input from a person."""
+        hit = False
+        while True:
+            try:
+                data = os.read(self.fd, EVENT.size * 64)
+            except BlockingIOError:
+                return hit
+            if not data:
+                raise OSError("gone")
+            for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+                _, _, typ, code, value = EVENT.unpack_from(data, i)
+                if (typ == EV_KEY and self.keys and value != 0) or (typ == EV_REL and self.rel) \
+                        or (typ == EV_ABS and self.abs):
+                    hit = True
+
+    def close(self):
+        try:
+            os.close(self.fd)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- what keeps the box awake
+def running(name):
+    return subprocess.run(["pgrep", "-x", name], capture_output=True).returncode == 0
+
+
+def kodi_rpc(method, params=None, timeout=3):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}).encode()
+    req = urllib.request.Request(KODI_RPC, data=body, headers={"Content-Type": "application/json",
+                                                               "Authorization": KODI_AUTH})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r).get("result")
+
+
+def kodi_playing():
+    if not running("kodi.bin"):
+        return False
+    try:
+        for p in kodi_rpc("Player.GetActivePlayers") or []:
+            props = kodi_rpc("Player.GetProperties", {"playerid": p["playerid"], "properties": ["speed"]})
+            if props and props.get("speed", 0) != 0:
+                return True
+        return False
+    except (OSError, ValueError):
+        return True                           # Kodi starting or busy: do not sleep now
+
+
+def hypr_env():
+    run = f"/run/user/{os.getuid()}/hypr"
+    try:
+        sig = max(os.listdir(run), key=lambda d: os.path.getmtime(os.path.join(run, d)))
+    except (OSError, ValueError):
+        return None
+    return dict(os.environ, HYPRLAND_INSTANCE_SIGNATURE=sig, XDG_RUNTIME_DIR=f"/run/user/{os.getuid()}")
+
+
+def hypr_clients():
+    if not running("Hyprland"):
+        return []
+    env = hypr_env()
+    if not env:
+        return []
+    try:
+        out = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, env=env, timeout=5).stdout
+        return json.loads(out or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+
+
+def moonlight_streaming():
+    if not running("moonlight"):
+        return False
+    try:
+        latest = max(glob.glob(os.path.join(MOONLIGHT_LOGS, "moonlight-*.log")), key=os.path.getmtime)
+        with open(latest, "rb") as f:
+            f.seek(max(0, os.path.getsize(latest) - 400_000))
+            tail = f.read().decode(errors="replace")
+    except (OSError, ValueError):
+        return True                           # cannot tell: do not sleep
+    start, stop = tail.rfind("Starting input stream"), tail.rfind("Stopping input stream")
+    return start > stop
+
+
+def updating():
+    try:
+        return not json.load(open("/run/act1-update/progress.json")).get("done", True)
+    except (OSError, ValueError):
+        return False
+
+
+def busy():
+    """Why the box must stay awake now, or None."""
+    if kodi_playing():
+        return "Kodi is playing"
+    if any(c.get("inhibitingIdle") for c in hypr_clients()):
+        return "an app is playing a video"
+    if moonlight_streaming():
+        return "Moonlight is streaming"
+    if updating():
+        return "an update is running"
+    return None
+
+
+# ---------------------------------------------------------------- going to sleep
+def wait_for(test, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if test():
+            return True
+        time.sleep(0.5)
+    return test()
+
+
+def close_apps():
+    """Close whatever app is open. Returns None if the menu did not come back clean, else the
+    seconds to wait before sleeping: 10 (after Kodi or Moonlight on KMS act1-session has already
+    waited for the HDMI output before starting the menu; the margin counts from the menu)."""
+    margin = 10
+    if running("kodi.bin"):
+        log("closing Kodi")
+        try:
+            kodi_rpc("Application.Quit", timeout=5)
+        except (OSError, ValueError):
+            pass
+        if not wait_for(lambda: not running("kodi.bin"), 30):
+            log("Kodi did not quit")
+            return None
+    if running("moonlight") and not running("Hyprland"):          # Moonlight on KMS
+        log("closing Moonlight")
+        subprocess.run(["pkill", "-TERM", "-x", "moonlight"])
+        if not wait_for(lambda: not running("moonlight"), 15):
+            return None
+    # back at the menu (act1-session restarts Hyprland after Kodi / Moonlight)
+    if not wait_for(lambda: running("Hyprland") and running("quickshell"), 40):
+        log("the menu did not come back")
+        return None
+    env = hypr_env()
+    for c in hypr_clients():                  # YouTube, apps, Moonlight on NVIDIA…
+        log("closing", c.get("class", "?"))
+        subprocess.run(["hyprctl", "dispatch", f"hl.dsp.window.close({{ window = 'address:{c['address']}' }})"],
+                       capture_output=True, env=env)
+    if not wait_for(lambda: not hypr_clients(), 6):
+        for c in hypr_clients():
+            subprocess.run(["hyprctl", "dispatch", f"hl.dsp.window.kill({{ window = 'address:{c['address']}' }})"],
+                           capture_output=True, env=env)
+    return margin if wait_for(lambda: not hypr_clients(), 6) else None
+
+
+def suspend():
+    log("suspending")
+    if subprocess.run(["systemctl", "--no-ask-password", "suspend"], capture_output=True).returncode != 0:
+        subprocess.run(["sudo", "-n", "systemctl", "suspend"], capture_output=True)
+
+
+# ---------------------------------------------------------------- main loop
+def offset():
+    """Seconds the box has slept since boot (CLOCK_BOOTTIME runs on during suspend, MONOTONIC not)."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
+
+
+def status():
+    enabled, minutes = settings()
+    print(json.dumps({"enabled": enabled, "minutes": minutes, "busy": busy()}))
+
+
+def main():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    devices = {}                              # fd -> Device
+    last_input = last_busy = time.monotonic()
+    slept = offset()
+    next_scan = next_check = 0.0
+
+    def poll(timeout):
+        """Wait up to timeout for input; True if a person used a device."""
+        nonlocal next_scan
+        now = time.monotonic()
+        if now >= next_scan:                  # hot-plugged devices (Bluetooth controllers…)
+            known = {d.path for d in devices.values()}
+            for path in sorted(glob.glob("/dev/input/event*")):
+                if path in known:
+                    continue
+                try:
+                    d = Device(path)
+                except OSError:
+                    continue
+                if d.useful():
+                    devices[d.fd] = d
+                else:
+                    d.close()
+            next_scan = now + 10
+        try:
+            ready, _, _ = select.select(list(devices), [], [], timeout)
+        except (OSError, ValueError):
+            return False
+        hit = False
+        for fd in ready:
+            d = devices.get(fd)
+            try:
+                hit = (d is not None and d.activity()) or hit
+            except OSError:
+                d.close()
+                devices.pop(fd, None)
+        return hit
+
+    def input_within(seconds):
+        """Listen for the whole time (poll returns early on events that are not input)."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if poll(max(0.1, end - time.monotonic())):
+                return True
+        return False
+
+    log("started")
+    while True:
+        if poll(5):
+            last_input = time.monotonic()
+        now = time.monotonic()
+        if offset() - slept > 5:              # we have just woken up: count from now
+            slept = offset()
+            last_input = now
+            log("woke up")
+        if now < next_check or now - last_input < 60:
+            continue
+        next_check = now + 15
+        enabled, minutes = settings()
+        if not enabled:
+            continue
+        why = busy()
+        if why:
+            last_busy = now                   # the time counts again from when it ends
+            continue
+        if now - max(last_input, last_busy) < minutes * 60:
+            continue
+        log(f"no input for {minutes} min")
+        margin = close_apps()
+        if margin is None:
+            last_busy = time.monotonic()
+            continue
+        # a margin once the menu is back on the TV; a key pressed meanwhile cancels the sleep
+        log(f"sleeping in {margin} s")
+        if input_within(margin) or busy():
+            last_input = time.monotonic()
+            log("not sleeping: input or activity while closing")
+            continue
+        suspend()
+        slept = offset()
+        last_input = time.monotonic()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["status"]:
+        status()
+    elif sys.argv[1:]:
+        sys.exit(__doc__)
+    else:
+        main()

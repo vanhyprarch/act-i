@@ -5,7 +5,10 @@ repository; the user decides when to install one (never automatic).
     act1-update status          JSON for the menu: installed / latest version, notes,
                                 last check, the automatic-check switch, progress
     act1-update check           ask GitHub for the newest release (writes the state)
-    act1-update check --auto    the same from the weekly timer: only if the switch is on
+    act1-update check --auto    the same from the weekly timer: only if the switch is on;
+                                if GitHub cannot be reached it retries every 10 s for 2 min
+                                (a timer missed while the box slept fires right at wake-up,
+                                before the network is back)
     act1-update auto [on|off]   Automatically Check for Updates (default on): the switch,
                                 and the weekly user timer act1-update-check.timer
     act1-update apply           install the newest release (run by the menu): the
@@ -134,10 +137,18 @@ def check(auto=False):
     st = load_state()
     st["installed"] = installed_version()
     st["checked"] = datetime.datetime.now().isoformat(timespec="seconds")
-    try:
-        rel = newest_release()
-        st.pop("error", None)
-    except Exception as e:
+    # the weekly timer waits for the network (it may fire at wake-up); a check the user asks for
+    # answers at once
+    deadline = time.monotonic() + (120 if auto else 0)
+    while True:
+        try:
+            rel = newest_release()
+            st.pop("error", None)
+            break
+        except Exception:
+            if time.monotonic() < deadline:
+                time.sleep(10)
+                continue
         st["error"] = "Could not reach GitHub"
         save_state(st)
         print(st["error"], file=sys.stderr)

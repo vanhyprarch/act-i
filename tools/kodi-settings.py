@@ -38,18 +38,23 @@ AUDIO_PROFILES = {
 # general.addonupdates 2 = never: add-ons are part of an Act I release (pinned
 # versions, tested together); they change only with a new release.
 # Mode switching (frame rate / resolution, whitelist, delay after a mode change)
-# comes from Settings → Multimedia Servers: bin/act1-media, applied by act1-session.
+# comes from Settings → Jellyfin and Plex: bin/act1-media, applied by act1-session.
 ENFORCED = {"general.addonupdates": "2",
             "addons.updatemode": "0"}
+
+# Kodi's web server with Act I's login: act1-idle (sleep: is a film playing?) and act1-ctl
+# (closing Kodi cleanly) talk to Kodi through JSON-RPC. Written at every start of every app
+# (--webserver), so a change made in Kodi's own menus cannot leave Act I blind.
+WEBSERVER = {"services.webserver": "true",
+             "services.webserverauthentication": "true",
+             "services.webserverusername": "kodi",
+             "services.webserverpassword": "act1"}
 
 SETTINGS = {
     # Audio straight to the TV over HDMI (device added by main: hdmi_settings()).
     **AUDIO_PROFILES["passthrough"],
     # Remote control / test automation over JSON-RPC (LAN only).
-    "services.webserver": "true",
-    "services.webserverauthentication": "true",
-    "services.webserverusername": "kodi",
-    "services.webserverpassword": "act1",
+    **WEBSERVER,
     # Needed to install the Jellyfin repository from zip.
     "addons.unknownsources": "true",
 }
@@ -110,7 +115,8 @@ if __name__ == "__main__":
     #                                            (DEV as detected earlier, else detect now)
     #        kodi-settings.py --set id=value  -> set individual settings
     #        kodi-settings.py --audio passthrough|pcm
-    #        kodi-settings.py --enforced       -> ENFORCED (every Kodi start)
+    #        kodi-settings.py --enforced       -> ENFORCED (every Jellyfin / Plex start)
+    #        kodi-settings.py --webserver      -> WEBSERVER (every Kodi start, every app)
     #        kodi-settings.py --full-volume    -> Kodi's own volume at 100%, unmuted
     args = sys.argv[1:]
     if args == ["--first-run"]:
@@ -122,6 +128,9 @@ if __name__ == "__main__":
             main(hdmi) if hdmi else print("no connected HDMI audio device found, unchanged")
     elif args[:1] == ["--audio"] and len(args) == 2 and args[1] in AUDIO_PROFILES:
         main(AUDIO_PROFILES[args[1]])
+    elif args == ["--webserver"]:
+        if os.path.exists(PATH):
+            main(WEBSERVER)
     elif args == ["--enforced"]:
         if os.path.exists(PATH):
             main(ENFORCED)

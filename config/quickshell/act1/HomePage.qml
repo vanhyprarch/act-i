@@ -1,7 +1,9 @@
 // Act I — home: a grid of app tiles (5 columns, Apple TV style: logo on a
 // tile in the app's colours, name below): the pre-installed apps that are not
 // hidden (Settings → Apps), the apps added from Flathub, then "Add App".
-// Info, Settings and power bottom-right.
+// Info, Settings, sleep (the moon: suspend now) and power bottom-right. The moon can be hidden
+// (Settings → Device Settings → Power Options → Sleep Button on Home: SLEEP_BUTTON, default off:
+// sleep does not work on every PC): hidden, the buttons are Info, Settings and power.
 import QtQuick
 import QtQuick.Effects
 import Quickshell.Io
@@ -13,7 +15,7 @@ FocusScope {
     signal launch(string key)
     signal openSettings()
     signal openInfo()
-    signal power(string action)       // "poweroff" | "reboot"
+    signal power(string action)       // "poweroff" | "reboot" | "sleep"
 
     // logo: file in logos/ (see logos/README.md); logoW / logoH: logo size as a
     // fraction of the tile (one of them); c1 → c2: tile gradient; horizontal or vertical.
@@ -59,8 +61,20 @@ FocusScope {
             onStreamFinished: { try { page.apps = JSON.parse(text); } catch (e) {} }
         }
     }
-    onVisibleChanged: if (visible) { appsProc.running = true; updateProc.running = true; }
-    Component.onCompleted: { appsProc.running = true; updateProc.running = true; }
+    // Sleep Button on Home (Power Options), read whenever the Home shows
+    property bool sleepButton: false
+    Process {
+        id: sleepButtonProc
+        command: ["act1-setting", "get", "SLEEP_BUTTON", "off"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                page.sleepButton = text.trim() === "on";
+                if (!page.sleepButton && page.bottomSel === 2) page.bottomSel = 3;
+            }
+        }
+    }
+    onVisibleChanged: if (visible) { appsProc.running = true; updateProc.running = true; sleepButtonProc.running = true; }
+    Component.onCompleted: { appsProc.running = true; updateProc.running = true; sleepButtonProc.running = true; }
 
     readonly property int columns: 5
     readonly property int tileW: 312
@@ -99,10 +113,11 @@ FocusScope {
     }
 
     property int selected: 0          // tile index
-    property int bottomSel: -1        // bottom-right buttons: -1 none, 0 info, 1 settings, 2 power
+    property int bottomSel: -1        // bottom-right buttons: -1 none, 0 info, 1 settings, 2 sleep, 3 power
     readonly property bool infoFocused: bottomSel === 0
     readonly property bool settingsFocused: bottomSel === 1
-    readonly property bool powerFocused: bottomSel === 2
+    readonly property bool sleepFocused: bottomSel === 2
+    readonly property bool powerFocused: bottomSel === 3
 
     // Power popup
     property bool powerOpen: false
@@ -122,6 +137,7 @@ FocusScope {
         if (infoFocused) page.openInfo();
         else if (settingsFocused) page.openSettings();
         else if (powerFocused) openPower();
+        else if (sleepFocused) page.power("sleep");
         else page.launch(entries[selected].key);
     }
 
@@ -131,8 +147,9 @@ FocusScope {
         const n = entries.length, col = selected % columns;
         const row = Math.floor(selected / columns), lastRow = Math.floor((n - 1) / columns);
         if (bottomSel >= 0) {
-            if (k === Qt.Key_Left) bottomSel = Math.max(0, bottomSel - 1);
-            else if (k === Qt.Key_Right) bottomSel = Math.min(2, bottomSel + 1);
+            // the moon (2) is skipped when hidden
+            if (k === Qt.Key_Left) bottomSel = Math.max(0, bottomSel - (bottomSel === 3 && !sleepButton ? 2 : 1));
+            else if (k === Qt.Key_Right) bottomSel = Math.min(3, bottomSel + (bottomSel === 1 && !sleepButton ? 2 : 1));
             else if (k === Qt.Key_Up) bottomSel = -1;
         } else if (k === Qt.Key_Left) {
             if (col > 0) selected--;
@@ -142,11 +159,27 @@ FocusScope {
             if (row > 0) selected -= columns;
         } else if (k === Qt.Key_Down) {
             if (row < lastRow) selected = Math.min(selected + columns, n - 1);
-            else bottomSel = 2;               // land on power (used more often than Settings)
+            else bottomSel = sleepButton ? 2 : 3;   // land on sleep (used most): one step to power or
+                                                    // Settings; without the moon, on power (a popup asks)
         }
     }
 
+    // The key that wakes the box from sleep also reaches the menu: ignore keys for a moment
+    // after a wake-up, or it would act on the focused button (the moon puts the box straight
+    // back to sleep, a tile opens its app). A wake-up shows as a jump of the clock: this timer
+    // cannot run while the box sleeps.
+    property real lastTick: Date.now()
+    property real wakeGuardUntil: 0
+    function justWoke() {
+        const now = Date.now();
+        if (now - lastTick > 3000) wakeGuardUntil = now + 1500;
+        lastTick = now;
+        return now < wakeGuardUntil;
+    }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: page.justWoke() }
+
     Keys.onPressed: event => {
+        if (page.justWoke()) { event.accepted = true; return; }
         Sfx.key(event);             // Navigation Sounds (Sfx.qml)
         const k = event.key;
         if (powerOpen) {
@@ -334,7 +367,7 @@ FocusScope {
         font { family: Theme.font; pixelSize: 20 }
     }
 
-    // Info, settings and power buttons, bottom-right
+    // Info, settings, sleep and power buttons, bottom-right
     Row {
         id: bottomRow
         anchors { right: parent.right; bottom: parent.bottom; rightMargin: 96; bottomMargin: 60 }
@@ -352,9 +385,16 @@ FocusScope {
             onClicked: page.openSettings()
         }
         CircleButton {
+            icon: "bedtime"
+            visible: page.sleepButton
+            active: page.sleepFocused
+            onHovered: page.bottomSel = 2
+            onClicked: page.power("sleep")
+        }
+        CircleButton {
             icon: "power_settings_new"
             active: page.powerFocused
-            onHovered: page.bottomSel = 2
+            onHovered: page.bottomSel = 3
             onClicked: page.openPower()
         }
     }

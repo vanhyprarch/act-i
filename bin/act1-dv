@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Act I — Dolby Vision Settings (Settings → Multimedia Servers → Dolby Vision Settings): how
+"""Act I — Dolby Vision and HDR10+ Settings (Settings → Jellyfin and Plex): how
 CB1's Kodi plays Dolby Vision and HDR10+ and what it knows about the TV. One set for
-Jellyfin, Plex and Kodi; bin/act1-session writes it into the app's guisettings.xml before each
+Jellyfin and Plex; bin/act1-session writes it into the app's guisettings.xml before each
 start, so the menu wins over changes made in Kodi (the playback menu's choices for one
-film stay free). Stored in ~/.config/act1/settings.conf (DV_*).
+film stay free). The Kodi app gets it once, when it starts from scratch; after that CB1's own
+menu in Kodi (Settings → Player) is in charge. Stored in ~/.config/act1/settings.conf (DV_*).
 
     act1-dv get              JSON for the menu: values, choices, the TV's capabilities and
                              the effective choices (Automatic resolved for the TV connected now)

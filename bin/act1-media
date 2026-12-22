@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Act I — Settings → Multimedia Servers: one set of playback settings for the
-Kodi apps (Jellyfin = Kodi + JellyCon, Plex = Kodi + PlexMod, Kodi as it is: Playback,
-Audio and Subtitles only).
+"""Act I — Settings → Jellyfin and Plex: one set of playback settings for the
+Kodi apps whose Kodi menus are hidden (Jellyfin = Kodi + JellyCon, Plex = Kodi + PlexMod).
+Kodi as it is gets Playback, Audio and Subtitles only once, when it starts from scratch
+(bin/act1-session); after that it is set up in its own menus.
 
     act1-media get              JSON for the menu: current values, choices, GPU decoders
     act1-media set KEY VALUE    save a menu choice (KEY as in `get`, e.g. quality 20)
@@ -9,7 +10,7 @@ Audio and Subtitles only).
                                 APP (jellyfin | plex | kodi) adds the audio / subtitle languages
                                 where Kodi picks the tracks (Jellyfin: JellyCon leaves it to Kodi;
                                 Plex: PlexMod follows the Plex account's language settings)
-    act1-media reset APP        Settings → Multimedia Servers → Reset Apps: erase APP's Kodi
+    act1-media reset APP        Settings → Jellyfin and Plex → Reset Apps / Settings → Kodi: erase APP's Kodi
                                 folder (~/.kodi-jellyfin | ~/.kodi-plex | ~/.kodi-kodi): server connection /
                                 Plex sign-in, database, cache, artwork, Kodi's own settings.
                                 At its next start act1-session builds it again as after a
@@ -172,16 +173,6 @@ def mode(w, h, hz):
     return f"{w:05d}{h:05d}{hz:09.5f}pstd"
 
 
-def video_fixed():
-    """Settings → Device Settings → Video: a mode chosen by hand and "Apply to
-    Multimedia Servers and Moonlight" on → (w, h, hz) Kodi must stay at; else None."""
-    s = read_settings()
-    m = re.fullmatch(r"(\d+)x(\d+)@(\d+)", s.get("VIDEO_MODE", "auto"))
-    if s.get("VIDEO_APPLY_MEDIA") != "on" or not m:
-        return None
-    return int(m.group(1)), int(m.group(2)), float(m.group(3))
-
-
 def kodi_settings(v, app=""):
     out = {}
     # Jellyfin (JellyCon) and Kodi itself play with Kodi's language choice; PlexMod has its own.
@@ -208,11 +199,9 @@ def kodi_settings_video(v):
     frame_rate = v["match_frame_rate"] == "on"
     resolution = v["match_resolution"] == "on"
     out = {"videoscreen.delayrefreshchange": str(int(v["mode_change_delay"]) * 10)}  # 0.1 s
-    fixed = video_fixed()
-    out["videoscreen.screenmode"] = mode(*fixed) if fixed else "DESKTOP"
-    if fixed:
-        out["videoplayer.adjustrefreshrate"] = "0"            # stays at the chosen mode
-        return out
+    # Kodi always starts at the TV's own mode: Settings → Device Settings → Video sets only the
+    # menu and Moonlight (Jellyfin, Plex and Kodi choose mode and format by themselves)
+    out["videoscreen.screenmode"] = "DESKTOP"
     if not frame_rate and not resolution:
         out["videoplayer.adjustrefreshrate"] = "0"            # never change the mode
         return out
@@ -275,12 +264,10 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else "get"
     if cmd == "get":
         gpu = gpu_decoders()
-        fixed = video_fixed()
         print(json.dumps({"values": values(),
                           "choices": {k: allowed for k, (_, allowed, _) in ITEMS.items()},
                           "common_languages": [l for l in COMMON_LANGUAGES if l in ITEMS["subtitle_language"][1]],
-                          "gpu": gpu or [],
-                          "video_fixed": f"{fixed[0]}x{fixed[1]} {fixed[2]:g} Hz" if fixed else ""}))
+                          "gpu": gpu or []}))
     elif cmd == "set" and len(argv) == 4 and argv[2] in ITEMS and argv[3] in ITEMS[argv[2]][1]:
         write_setting(ITEMS[argv[2]][0], argv[3])
         print(f"{argv[2]}: {argv[3]}")

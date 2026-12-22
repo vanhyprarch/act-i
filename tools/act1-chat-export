@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Act I — the development chats as text, for the private repository's history (docs/chats/).
+
+    act1-chat-export TRANSCRIPT.jsonl OUTDIR [--since YYYY-MM-DD]
+
+Reads a Claude Code transcript (~/.claude/projects/<dir>/<session>.jsonl) and writes one
+Markdown file per day (Europe/Rome), OUTDIR/YYYY-MM-DD.md: the user's messages and Claude's
+replies only. Left out: commands and their output, images, Claude's internal reasoning,
+sub-agents, system notices and the automatic context summaries (a compaction is marked).
+Masked, as for the ISO (install/check-private): this box's private values (servers, tokens,
+Wi-Fi, Moonlight hosts, SSH and TV keys, ~/.config/act1/private-strings), plus IPv4 addresses,
+e-mail addresses (except the project's), passwords written after "password", 32-character hex
+tokens, Plex tokens and api_key parameters; /home/<user> becomes ~.
+The values themselves are never printed. Check the result with install/check-private OUTDIR.
+"""
+import collections, datetime, importlib.machinery, importlib.util, json, os, re, sys
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TZ = ZoneInfo("Europe/Rome")
+KEEP_EMAILS = {"vanhyprarch@proton.me", "noreply@anthropic.com"}
+
+
+def needles():
+    loader = importlib.machinery.SourceFileLoader("check_private", os.path.join(HERE, "..", "install", "check-private"))
+    spec = importlib.util.spec_from_loader("check_private", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return sorted(mod.secrets(), key=len, reverse=True)
+
+
+TAGS = re.compile(r"<(system-reminder|task-notification|local-command-caveat|local-command-stdout|"
+                  r"command-message|command-args|artifact-content-authored-by-others)\b[^>]*>.*?</\1>", re.S)
+CMD = re.compile(r"<command-name>(.*?)</command-name>", re.S)
+
+
+def clean_user(text):
+    text = TAGS.sub("", text)
+    text = CMD.sub(lambda m: f"[{m.group(1).strip()}]", text)
+    return text.strip()
+
+
+def masker():
+    home = os.path.expanduser("~")
+    secrets = needles()
+    ip = re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b")
+    email = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+    pw = re.compile(r"(?i)(\b(?:password|passwd)\s*(?:è|sono|is|are|was|:|=)\s*)([^\s,.;)]+)")
+    hex32 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])")
+    plex = re.compile(r"(?i)(X-Plex-Token[=:]\s*)[A-Za-z0-9_\-]+")
+    apikey = re.compile(r"(?i)(api_key=)[A-Za-z0-9_\-]+")
+
+    same = re.compile(r"(?i)(\b(?:password|passwd)\s*(?:è|is)\s*)(la stessa dello username|the same as the user ?name)")
+
+    def mask(text):
+        text = text.replace(home + "/", "~/").replace(home, "~")
+        text = ip.sub(lambda m: m.group(0) if m.group(0) in ("127.0.0.1", "0.0.0.0") else "[IP]", text)
+        text = email.sub(lambda m: m.group(0) if m.group(0).lower() in KEEP_EMAILS else "[e-mail]", text)
+        for s in secrets:
+            if s in text:
+                text = text.replace(s, "[private]")
+        text = same.sub(lambda m: m.group(1) + "[password]", text)
+        text = pw.sub(lambda m: m.group(1) + "[password]", text)
+        text = hex32.sub("[token]", text)
+        text = plex.sub(lambda m: m.group(1) + "[token]", text)
+        text = apikey.sub(lambda m: m.group(1) + "[token]", text)
+        return text
+    return mask
+
+
+def main(a):
+    if len(a) not in (3, 5) or (len(a) == 5 and a[3] != "--since"):
+        sys.exit(__doc__)
+    src, out = a[1], a[2]
+    since = a[4] if len(a) == 5 else "0000-00-00"
+    mask = masker()
+    days = collections.OrderedDict()       # day -> list of (who, time, text)
+    pending = None                          # Claude's reply being collected: [day, time, parts]
+
+    def flush():
+        nonlocal pending
+        if pending and any(p.strip() for p in pending[2]):
+            days.setdefault(pending[0], []).append(("Claude", pending[1], "\n\n".join(pending[2]).strip()))
+        pending = None
+
+    with open(src) as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") not in ("user", "assistant") or d.get("isSidechain") or d.get("isMeta"):
+                continue
+            ts = d.get("timestamp")
+            if not ts:
+                continue
+            t = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone(TZ)
+            day, hm = t.strftime("%Y-%m-%d"), t.strftime("%H:%M")
+            content = (d.get("message") or {}).get("content")
+            if d.get("isCompactSummary"):
+                flush()
+                days.setdefault(day, []).append(("note", hm, "— the conversation's context was compacted here —"))
+                continue
+            if d["type"] == "assistant":
+                texts = [b.get("text", "") for b in content or [] if isinstance(b, dict) and b.get("type") == "text"]
+                if texts:
+                    if pending is None:
+                        pending = [day, hm, []]
+                    pending[2].extend(texts)
+                continue
+            # user
+            if isinstance(content, str):
+                parts = [content]
+            else:
+                if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content or []):
+                    continue
+                parts = []
+                for b in content or []:
+                    if isinstance(b, dict) and b.get("type") == "text":
+                        parts.append(b.get("text", ""))
+                    elif isinstance(b, dict) and b.get("type") == "image":
+                        parts.append("[image]")
+            text = clean_user("\n\n".join(parts))
+            if not text or text.startswith("[Request interrupted"):
+                continue
+            flush()
+            days.setdefault(day, []).append(("User", hm, text))
+    flush()
+
+    os.makedirs(out, exist_ok=True)
+    session = os.path.basename(src).split(".")[0][:8]
+    written = 0
+    for day, msgs in days.items():
+        if day < since:
+            continue
+        lines = [f"# Act I — development chat, {day}", "",
+                 f"Claude Code session {session}. Text only: the user's messages and Claude's replies "
+                 "(commands, their output, images and internal reasoning left out; private data masked "
+                 "by tools/act1-chat-export).", ""]
+        for who, hm, text in msgs:
+            if who == "note":
+                lines += [f"*{hm} {text}*", ""]
+            else:
+                lines += [f"### {who} · {hm}", "", mask(text), ""]
+        path = os.path.join(out, f"{day}.md")
+        with open(path + ".tmp", "w") as f:
+            f.write("\n".join(lines))
+        os.replace(path + ".tmp", path)
+        written += 1
+    print(f"{written} day files in {out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

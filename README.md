@@ -3,13 +3,13 @@
 </h1>
 
 <p align="center">
-  <strong>Beta 2026.12</strong> · x86_64 · GPL-2.0-only
+  <strong>2027.01</strong> · x86_64 · GPL-2.0-only
 </p>
 
 <p align="center">
   <a href="https://vanhyprarch.it/acti/">Website</a> ·
   <a href="#install">Install</a> ·
-  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2026.12-beta">Release notes</a> ·
+  <a href="https://github.com/vanhyprarch/act-i/releases/tag/2027.01">Release notes</a> ·
   <a href="TECHNICAL.md">Technical overview</a>
 </p>
 
@@ -54,26 +54,26 @@ One ISO does both: try Act I **live** from a USB stick, without touching your di
 <table>
   <tr>
     <th align="center">Getting around</th>
-    <th align="center">Multimedia Servers</th>
+    <th align="center">Jellyfin and Plex</th>
   </tr>
   <tr>
     <td width="50%"><a href="assets/readme/info.webp"><img src="assets/readme/info.webp" alt="The Info page: how to move, close an app and pair controllers" width="100%"></a></td>
-    <td width="50%"><a href="assets/readme/media.webp"><img src="assets/readme/media.webp" alt="Multimedia Servers: frame rate and resolution matching, passthrough, languages and subtitles for Jellyfin, Plex and Kodi, and the Dolby Vision Settings" width="100%"></a></td>
+    <td width="50%"><a href="assets/readme/media.webp"><img src="assets/readme/media.webp" alt="Jellyfin and Plex: frame rate and resolution matching, passthrough, languages and subtitles for Jellyfin and Plex, and the Dolby Vision and HDR10+ Settings" width="100%"></a></td>
   </tr>
   <tr>
     <th align="center">Device Settings</th>
     <th align="center">Audio</th>
   </tr>
   <tr>
-    <td width="50%"><a href="assets/readme/device.webp"><img src="assets/readme/device.webp" alt="Device Settings: Bluetooth, video, audio, network, keyboard and time" width="100%"></a></td>
+    <td width="50%"><a href="assets/readme/device.webp"><img src="assets/readme/device.webp" alt="Device Settings: Bluetooth, video, audio, power options (sleep), network, keyboard and time" width="100%"></a></td>
     <td width="50%"><a href="assets/readme/audio.webp"><img src="assets/readme/audio.webp" alt="Audio: the output, its channels read from the TV or receiver, and volume control" width="100%"></a></td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="assets/readme/dolby-vision.webp"><img src="assets/readme/dolby-vision.webp" alt="Dolby Vision Settings: the TV is recognised as an LG with Dolby Vision; Playback is Automatic, so Dolby Vision films are processed by the TV and HDR10+ films play as Dolby Vision" width="960"></a>
+  <a href="assets/readme/dolby-vision.webp"><img src="assets/readme/dolby-vision.webp" alt="Dolby Vision and HDR10+ Settings: the TV is recognised as an LG with Dolby Vision; Playback is Automatic, so Dolby Vision films are processed by the TV and HDR10+ films play as Dolby Vision" width="960"></a>
   <br>
-  <sub>Dolby Vision Settings: Act I reads what the TV declares and chooses how Dolby Vision and HDR10+ play.</sub>
+  <sub>Dolby Vision and HDR10+ Settings: Act I reads what the TV declares and chooses how Dolby Vision and HDR10+ play.</sub>
 </p>
 
 ## Made for the home theater
@@ -81,7 +81,7 @@ One ISO does both: try Act I **live** from a USB stick, without touching your di
 | | What you get |
 | :--- | :--- |
 | **Films** | Jellyfin and Plex in Kodi, and Kodi itself, with the TV switched to each film's frame rate and resolution, Dolby Vision, HDR10+ and HDR10, 10-bit colour, audio and subtitle languages chosen for you. |
-| **Dolby Vision** | From [LibreELEC × CB1](https://github.com/CroqueMr/libreelec-CB1), for Jellyfin, Plex and Kodi alike. On a Dolby Vision TV the TV does the Dolby Vision processing, as with a licensed player: profiles 5, 7 (with the full enhancement layer of UHD Blu-ray remuxes), 8.1 and 8.4, smooth up to 4K 60 Hz even on an Intel N100, and HDR10+ films play as Dolby Vision too. On other TVs Dolby Vision is converted to HDR10+ (scene by scene, the TV maps it) or to HDR10 mapped to the TV's peak brightness. Act I picks all this from what the TV declares, or you set it in Settings → Multimedia Servers → Dolby Vision Settings. Not certified by Dolby. |
+| **Dolby Vision** | From [LibreELEC × CB1](https://github.com/CroqueMr/libreelec-CB1), for Jellyfin, Plex and Kodi alike. On a Dolby Vision TV the TV does the Dolby Vision processing, as with a licensed player: profiles 5, 7 (with the full enhancement layer of UHD Blu-ray remuxes), 8.1 and 8.4, smooth up to 4K 60 Hz even on an Intel N100, and HDR10+ films play as Dolby Vision too. On other TVs Dolby Vision is converted to HDR10+ (scene by scene, the TV maps it) or to HDR10 mapped to the TV's peak brightness. Act I picks all this from what the TV declares, or you set it in Settings → Jellyfin and Plex → Dolby Vision and HDR10+ Settings. Not certified by Dolby. |
 | **Discs** | Blu-ray and UHD Blu-ray from a USB drive in the Kodi app, with the disc's own menus. Act I includes no decryption software: [extras/makemkv](extras/makemkv/README.md) explains an optional program you install yourself; UHD discs also need a drive that supports it. |
 | **Sound** | Dolby Digital Plus, TrueHD and DTS-HD sent as they are to your receiver or soundbar (bitstream). Channels and formats are read from what your TV or receiver declares. The system volume can stay at 100% so the amplifier is in charge — or, on recent LG TVs, the volume keys can drive the TV's own volume. |
 | **Games** | Moonlight streaming from your gaming PC up to 4K 120 Hz with HDR on HDMI 2.1, VRR on AMD graphics, Bluetooth controllers with motion controls. |
@@ -126,8 +126,8 @@ or soundbar on HDMI. Act I was developed on an Acemagician T8 Plus (Intel N100) 
 TV, and on a Minisforum UM870 (AMD Radeon 780M, HDMI 2.1) with a Samsung QLED TV and a Sonos
 soundbar.
 
-1. **Download the ISO**: [act1-2026.12-beta-x86_64.iso](https://vanhyprarch.it/acti/iso/act1-2026.12-beta-x86_64.iso)
-   (5.0 GB, [SHA-256](https://vanhyprarch.it/acti/iso/act1-2026.12-beta-x86_64.iso.sha256)).
+1. **Download the ISO**: [act1-2027.01-x86_64.iso](https://vanhyprarch.it/acti/iso/act1-2027.01-x86_64.iso)
+   (5.0 GB, [SHA-256](https://vanhyprarch.it/acti/iso/act1-2027.01-x86_64.iso.sha256)).
 2. Copy it to a [Ventoy](https://www.ventoy.net) stick, or write it to a USB stick.
 3. Boot it and choose **Try Act I** to run it live from the stick, without touching the disk,
    or **Install Act I** to erase the disk you choose and install. Everything comes from the stick:
@@ -140,9 +140,9 @@ soundbar.
 Open **Settings → Update**. With **Automatically Check for Updates** on, Act I checks once a
 week and shows *Update available* on the Home screen; nothing is installed until you choose
 **Update System**. Before every update Act I saves the running system: hold **Space** while
-the PC starts and pick **Act I (previous version)** to go back. Coming from the alpha: the
-update to the beta moves every app to the Dolby Vision kernel and Kodi 22, and keeps your
-settings and sign-ins — the release notes explain what changes.
+the PC starts and pick **Act I (previous version)** to go back. Coming from the beta: the
+update keeps your settings and sign-ins; **Settings → Update → Release Notes** shows what changes
+before you install it.
 
 ## Documentation
 

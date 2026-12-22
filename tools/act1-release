@@ -163,7 +163,16 @@ def main():
            "--notes-file", a.notes, "--verify-tag"]
     if "-" in a.version:
         cmd.append("--prerelease")
-    sh(*cmd, *assets)
+    # The small assets with the release, then the package repository alone: on 2026-12-22 GitHub
+    # dropped the 1.9 GB upload ("HTTP 408: Upload body timed out due to inactivity") and gh removed
+    # the whole release. One more try, never a loop (GitHub flags bursts).
+    big = [p for p in assets if os.path.basename(p) == "act1-packages.tar"]
+    sh(*cmd, *[p for p in assets if p not in big])
+    for p in big:
+        up = ["gh", "release", "upload", a.version, "--repo", repo_name, "--clobber", p]
+        if subprocess.run(up).returncode != 0:
+            print(f"upload of {os.path.basename(p)} failed; trying once more", file=sys.stderr)
+            sh(*up)
 
 
 if __name__ == "__main__":

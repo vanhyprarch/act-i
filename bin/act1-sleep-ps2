@@ -1,0 +1,26 @@
+#!/bin/sh
+# Act I — systemd sleep hook (installed by install/act1-setup as
+# /usr/lib/systemd/system-sleep/act1-ps2; systemd-sleep runs it with "pre"/"post" and the sleep type).
+#
+# Before sleeping, detach the i8042 driver from a PS/2 controller that the firmware does not declare.
+# Some mini PCs (seen 2026-12-22 on the UM870, Minisforum EliteMini F7BSI, BIOS 1.08) have no PS/2 port and
+# no ACPI PS/2 device, but their FADT says an 8042 is present: Linux then probes the ports directly and
+# finds a controller with a keyboard emulated by the board's embedded controller. Waking from s2idle,
+# that controller stops answering: CPUs spin for seconds in i8042 code ("hard LOCKUP"), the GPU and a
+# USB controller time out, and the box wakes to a black screen without its USB keyboard. Without the
+# driver attached (same box, same kernel) it wakes cleanly, picture and USB included.
+#
+# A controller the firmware declares (laptops' internal keyboards, real PS/2 ports) registers the kernel's
+# "i8042 kbd" / "i8042 aux" PnP drivers with its device: then nothing is done. The driver stays detached
+# until the next restart. Log: journalctl -t act1-sleep-ps2
+[ "$1" = pre ] || exit 0
+[ -e /sys/bus/platform/drivers/i8042/i8042 ] || exit 0        # no controller attached (e.g. the T8)
+for d in "/sys/bus/pnp/drivers/i8042 kbd" "/sys/bus/pnp/drivers/i8042 aux"; do
+    for dev in "$d"/*:*; do
+        [ -e "$dev" ] && exit 0                                   # declared by the firmware: keep it
+    done
+done
+if echo i8042 > /sys/bus/platform/drivers/i8042/unbind; then
+    logger -t act1-sleep-ps2 "detached the i8042 PS/2 controller (found only by probing, not declared by the firmware)"
+fi
+exit 0

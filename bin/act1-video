@@ -9,8 +9,10 @@
                                    window is re-created when the output changes): progress in
                                    $XDG_RUNTIME_DIR/act1/video-try.json, shown by "status".
     act1-video keep | revert       answer the change being tried
-    act1-video set media on|off    Kodi and Moonlight use these settings too (when not automatic)
-    act1-video session menu|media  before the menu (Hyprland) or Kodi/Moonlight starts: apply
+    act1-video set media on|off    Moonlight uses these settings too (when not automatic); the
+                                   setting keeps its old name, VIDEO_APPLY_MEDIA. Jellyfin, Plex
+                                   and Kodi never follow them (bin/act1-media, since 2026-12-19)
+    act1-video session menu|media  before the menu (Hyprland) or Moonlight (KMS) starts: apply
                                    the EDID profile; for the menu also write the mode Hyprland
                                    reads ($XDG_RUNTIME_DIR/act1/menu-mode)
     act1-video session dv          before Plex DV / Jellyfin DV (CB1's Kodi, DV experiment) start:
@@ -21,10 +23,11 @@
 Formats (F): auto | rgb10 | y420 | rgb8 | off. Automatic = the best format that fits
 each mode (RGB 10-bit, else YCbCr 4:2:0 10-bit, else RGB 8-bit); off = Act I does not
 touch the EDID. The format is set through a runtime EDID override (bin/act1-edid,
-tools/act1-edid.py), the same way on Intel and AMD; NVIDIA: status only.
+tools/act1-edid.py), the same way on Intel and AMD. NVIDIA: resolution and frame rate
+only (the modes the TV lists AND the driver offers); the driver chooses the format.
 Settings (settings.conf): VIDEO_MODE, VIDEO_FORMAT, VIDEO_APPLY_MEDIA.
 """
-import importlib.util, json, os, subprocess, sys, time
+import ctypes, glob, importlib.util, json, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 EDID_ROOT = os.path.join(HERE, "act1-edid")
@@ -38,6 +41,8 @@ FORMATS = ("auto", "rgb10", "y420", "rgb8", "off")
 NAMES = {"rgb10": "RGB 10-bit", "y420": "YCbCr 4:2:0 10-bit", "rgb8": "RGB 8-bit"}
 REVERT_AFTER = 15
 TV_WAIT = 5            # seconds "session" waits for the TV's connector
+FULL = ("intel", "amd")        # resolution, frame rate and colour format
+MODES_ONLY = ("nvidia",)       # resolution and frame rate; the driver chooses the format
 
 spec = importlib.util.spec_from_file_location("act1_edid", os.path.join(HERE, "..", "tools", "act1-edid.py"))
 edid = importlib.util.module_from_spec(spec)
@@ -71,6 +76,56 @@ def root(*args):
     return subprocess.run(["sudo", "-n", EDID_ROOT, *args], capture_output=True, text=True)
 
 
+class ModeInfo(ctypes.Structure):                         # libdrm's drmModeModeInfo
+    _fields_ = ([("clock", ctypes.c_uint32)]
+                + [(n, ctypes.c_uint16) for n in ("hdisplay", "hsync_start", "hsync_end", "htotal",
+                                                    "hskew", "vdisplay", "vsync_start", "vsync_end",
+                                                    "vtotal", "vscan")]
+                + [("vrefresh", ctypes.c_uint32), ("flags", ctypes.c_uint32),
+                   ("type", ctypes.c_uint32), ("name", ctypes.c_char * 32)])
+
+
+class Connector(ctypes.Structure):                        # drmModeConnector, its first fields
+    _fields_ = [("connector_id", ctypes.c_uint32), ("encoder_id", ctypes.c_uint32),
+                ("connector_type", ctypes.c_uint32), ("connector_type_id", ctypes.c_uint32),
+                ("connection", ctypes.c_int), ("mm_width", ctypes.c_uint32),
+                ("mm_height", ctypes.c_uint32), ("subpixel", ctypes.c_int),
+                ("count_modes", ctypes.c_int), ("modes", ctypes.POINTER(ModeInfo))]
+
+
+def driver_modes():
+    """{(w, h, Hz)} the graphics driver offers on the TV's connector, or None. NVIDIA's
+    driver has already left out what its HDMI output cannot carry (RTX 20: HDMI 2.0, so
+    4K up to 60 Hz). Reading it needs no control of the display."""
+    conn = hw("CONNECTOR")
+    paths = glob.glob(f"/sys/class/drm/card*-{conn}") if conn else []
+    if not paths:
+        return None
+    card = "/dev/dri/" + os.path.basename(paths[0]).split("-")[0]
+    try:
+        cid = int(open(os.path.join(paths[0], "connector_id")).read())
+        fd = os.open(card, os.O_RDWR | os.O_CLOEXEC)
+    except (OSError, ValueError):
+        return None
+    try:
+        drm = ctypes.CDLL("libdrm.so.2")
+        for name in ("drmModeGetConnectorCurrent", "drmModeGetConnector"):   # no probe first
+            get = getattr(drm, name)
+            get.argtypes, get.restype = [ctypes.c_int, ctypes.c_uint32], ctypes.POINTER(Connector)
+            drm.drmModeFreeConnector.argtypes = [ctypes.POINTER(Connector)]
+            c = get(fd, cid)
+            if not c:
+                continue
+            modes = {(m.hdisplay, m.vdisplay, m.vrefresh)
+                     for m in c.contents.modes[:c.contents.count_modes] if not m.flags & 0x10}
+            drm.drmModeFreeConnector(c)                   # 0x10: interlaced
+            if modes:
+                return modes
+        return None
+    finally:
+        os.close(fd)
+
+
 def tv():
     """The TV's own EDID and what fits in each of its modes (None if not available)."""
     vendor = hw("GPU_VENDOR")
@@ -79,7 +134,13 @@ def tv():
         return vendor, None, r.stderr.strip()
     path = r.stdout.strip()
     src = vendor if vendor in edid.SOURCES else "amd"     # only to list modes
-    return vendor, edid.info(path, src), path
+    info = edid.info(path, src)
+    if vendor in MODES_ONLY:
+        offered = driver_modes()
+        if not offered:
+            return vendor, None, "cannot read the graphics driver's modes"
+        info["modes"] = [m for m in info["modes"] if (m["w"], m["h"], m["hz"]) in offered]
+    return vendor, info, path
 
 
 def menu_mode(info, s):
@@ -109,7 +170,7 @@ def media_profile(s):
     return s["format"] if (s["media"] == "on" and manual) else "auto"
 
 
-def output_now():
+def output_now(vendor):
     """Mode the menu is showing, bits per colour, format from the EDID in use."""
     try:
         m = json.loads(subprocess.run(["hyprctl", "monitors", "-j"], capture_output=True,
@@ -117,6 +178,8 @@ def output_now():
         cur = {"w": m["width"], "h": m["height"], "hz": round(m["refreshRate"])}
     except Exception:
         return None
+    if vendor not in FULL:                  # NVIDIA: the format is the driver's own choice
+        return cur
     r = root("current")
     try:
         c = json.loads(r.stdout)
@@ -131,10 +194,10 @@ def output_now():
 def status():
     s = settings()
     vendor, info, _ = tv()
-    supported = vendor in ("intel", "amd") and info is not None
+    supported = vendor in FULL + MODES_ONLY and info is not None
     mm = menu_mode(info, s)
-    cur = output_now()
-    if cur and info:
+    cur = output_now(vendor)
+    if cur and info and vendor in FULL:
         m = next((x for x in info["modes"] if (x["w"], x["h"], x["hz"]) == (cur["w"], cur["h"], cur["hz"])), None)
         if m:
             fmt = resulting_format(m, s["format"] if s["format"] != "off" else "rgb10")
@@ -143,7 +206,7 @@ def status():
     print(json.dumps({
         "attempt": attempt(),
         "vendor": vendor, "driver": hw("GPU_DRIVER"), "connector": hw("CONNECTOR"),
-        "supported": supported, "tv": info["name"] if info else "",
+        "supported": supported, "formats": vendor in FULL, "tv": info["name"] if info else "",
         "settings": s, "menu_mode": mm["id"] if mm else "",
         "modes": [{"id": m["id"], "w": m["w"], "h": m["h"], "hz": m["hz"], "formats": m["formats"],
                    "auto": m["auto"]} for m in (info["modes"] if info else [])],
@@ -209,7 +272,7 @@ def write_try(**t):
 def try_setting(what, value):
     s = settings()
     vendor, info, err = tv()
-    if vendor not in ("intel", "amd") or not info:
+    if not info or vendor not in (FULL if what == "format" else FULL + MODES_ONLY):
         print(f"error {err if not info else 'not supported on this graphics'}", flush=True)
         sys.exit(1)
     if what == "mode" and value != "auto" and value not in [m["id"] for m in info["modes"]]:
@@ -281,7 +344,7 @@ def worker(what, value, s, info):
 def session(which):
     s = settings()
     vendor = hw("GPU_VENDOR")
-    if vendor not in ("intel", "amd"):
+    if vendor not in FULL + MODES_ONLY:
         print(f"{vendor or 'unknown'} graphics: colour format not managed")
         try:
             os.remove(MENU_MODE)
@@ -295,15 +358,24 @@ def session(which):
         time.sleep(0.25)
     if time.time() - start >= 0.25:
         print(f"waited {time.time() - start:.1f} s for the TV")
-    profile = s["format"] if which == "menu" else "off" if which == "dv" else media_profile(s)
-    r = root("apply", profile)
-    print((r.stdout or r.stderr).strip())
+    if vendor in FULL:
+        profile = s["format"] if which == "menu" else "off" if which == "dv" else media_profile(s)
+        r = root("apply", profile)
+        print((r.stdout or r.stderr).strip())
+    else:
+        print(f"{vendor} graphics: the driver chooses the colour format")
     if which == "menu":
-        _, info, _ = tv()
+        _, info, err = tv()
         m = menu_mode(info, s)
         if m:
             write_menu_mode(m)
             print(f"menu mode {m['id']}")
+        elif vendor in MODES_ONLY:          # no list: Hyprland's own choice, as before
+            try:
+                os.remove(MENU_MODE)
+            except FileNotFoundError:
+                pass
+            print(f"menu mode: Hyprland's default ({err})")
 
 
 def main(a):

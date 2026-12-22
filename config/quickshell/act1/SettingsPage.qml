@@ -7,7 +7,7 @@ FocusScope {
     signal open(string key)
 
     property string title: "Settings"
-    property var items: []                    // { key, icon, title, subtitle }
+    property var items: []                    // { key, icon or iconSource, title, subtitle }
     property int selected: 0
 
     Keys.onPressed: event => {
@@ -40,7 +40,8 @@ FocusScope {
                 required property var modelData
                 required property int index
                 width: list.width
-                icon: modelData.icon
+                icon: modelData.icon || ""
+                iconSource: modelData.iconSource || ""
                 title: modelData.title
                 subtitle: modelData.subtitle
                 trailing: "chevron_right"

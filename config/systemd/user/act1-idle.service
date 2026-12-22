@@ -1,0 +1,10 @@
+[Unit]
+Description=Act I: sleep after a time without input (Settings → Device Settings → Power Options)
+
+[Service]
+ExecStart=%h/act1/bin/act1-idle
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

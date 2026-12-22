@@ -4,7 +4,9 @@
 # Off by default (config/hypr/hyprland.lua): some apps (Plexamp) keep changing their
 # colour description, and with automatic HDR Hyprland then re-modesets the HDMI output
 # over and over (the TV showed "No signal"). Turned on only
-# around apps whose Settings → App HDR switch is on (act1-youtube, act1-apps launch).
+# around apps whose Settings → App HDR switch is on (act1-youtube, act1-apps launch), and
+# always around Moonlight on NVIDIA, which runs inside Hyprland there (act1-moonlight
+# --hyprland; the user's choice is Moonlight's own "Enable HDR"; TECHNICAL.md "Moonlight on NVIDIA").
 #
 # Turning it off while an app is still in HDR leaves the HDMI "Colorspace" property
 # at BT2020 although Hyprland is back to SDR: the TV then shows the menu washed out.

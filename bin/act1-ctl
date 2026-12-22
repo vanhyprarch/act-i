@@ -7,6 +7,8 @@
 #                      (ARGS go to Moonlight, e.g. "stream HOST APP")
 #   act1-ctl shell   -> leave Hyprland and drop to the tty
 #   act1-ctl poweroff|reboot -> shut down / restart the machine
+#   act1-ctl sleep   -> suspend now (the Home's moon button; bin/act1-idle does it after a time
+#                      without input). The keyboard, the remote or the mouse wakes the box.
 RUN_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/act1"
 
 # Stop the user services that belong to the graphical session (XDG portals,
@@ -36,10 +38,12 @@ case "${1:-}" in
         [[ "$1" != shell ]] && "$here/act1-audio" apply >/dev/null 2>&1
         stop_graphical_session
         hyprctl dispatch 'hl.dsp.exit()' ;;
+    sleep)
+        systemctl --no-ask-password suspend 2>/dev/null || sudo -n systemctl suspend ;;
     poweroff|reboot)
         # polkit allows this for the active local session (the menu on tty1);
         # fall back to sudo when called from elsewhere (e.g. SSH).
         stop_graphical_session
         systemctl --no-ask-password "$1" 2>/dev/null || sudo -n systemctl "$1" ;;
-    *) echo "usage: act1-ctl kodi [jellyfin|plex|kodi]|moonlight|shell|poweroff|reboot" >&2; exit 2 ;;
+    *) echo "usage: act1-ctl kodi [jellyfin|plex|kodi]|moonlight|shell|poweroff|reboot|sleep" >&2; exit 2 ;;
 esac

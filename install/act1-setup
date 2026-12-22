@@ -39,6 +39,9 @@ install -Dm644 "$H/act1/config/systemd/system/act1-nvidia-kms.service" -t /etc/s
 # /etc/act1/bluetooth.conf); the service re-applies "off" whenever an adapter comes on.
 install -Dm755 "$H/act1/bin/act1-bt-power" -t /usr/local/lib/act1/
 install -Dm644 "$H/act1/config/systemd/system/act1-bt-power.service" -t /etc/systemd/system/
+# Sleep (Power Options): before suspending, detach a PS/2 controller the firmware does not declare
+# (it blocks waking on some mini PCs, e.g. the UM870); systemd-sleep reads only /usr/lib/systemd/system-sleep.
+install -Dm755 "$H/act1/bin/act1-sleep-ps2" /usr/lib/systemd/system-sleep/act1-ps2
 # Settings → Apps → Web Apps: Act I's own Flatpak installation for the web apps'
 # Google Chrome (installed only while a web app is on, bin/act1-webapps), kept apart
 # from the user's apps, and its daily update.
@@ -60,7 +63,7 @@ ln -sfn "$H/act1/config/hypr" "$C/hypr"
 ln -sfn "$H/act1/config/quickshell/act1" "$C/quickshell/act1"
 ln -sf  "$H/act1/config/act1/act1.conf" "$C/act1/act1.conf"
 for u in act1-bt-agent.service act1-keymap.path act1-keymap.service act1-tv-volume.service \
-         act1-update-check.service act1-update-check.timer; do
+         act1-update-check.service act1-update-check.timer act1-idle.service; do
     ln -sf "$H/act1/config/systemd/user/$u" "$C/systemd/user/$u"
 done
 # Settings → Update → Automatically Check for Updates (default on): the weekly timer,
@@ -71,7 +74,7 @@ if grep -qx 'UPDATE_AUTO_CHECK=off' "$C/act1/settings.conf" 2>/dev/null; then
 else
     ln -sf "$C/systemd/user/act1-update-check.timer" "$C/systemd/user/timers.target.wants/act1-update-check.timer"
 fi
-for u in act1-bt-agent.service act1-keymap.path act1-tv-volume.service; do
+for u in act1-bt-agent.service act1-keymap.path act1-tv-volume.service act1-idle.service; do
     ln -sf "$C/systemd/user/$u" "$C/systemd/user/default.target.wants/$u"
 done
 ln -sf "$H/act1/config/wireplumber/wireplumber.conf.d/51-act1-hdmi-default.conf" \

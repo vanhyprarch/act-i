@@ -27,8 +27,12 @@ Outputs come from the sound cards' PipeWire profiles, in three kinds:
   spdif  S/PDIF (optical/coaxial): PCM stereo, plus Dolby Digital / DTS passthrough
          as set in the menu (S/PDIF has no way to declare it);
   pcm    analog, USB DACs/interfaces: PCM only, channels from the card's profiles.
-The selected output is PipeWire's default sink (WirePlumber remembers it and falls
-back to another output, e.g. the TV, when it disappears). Kodi plays to the same
+The selected output is the one chosen in the menu as WirePlumber remembers it
+(default.configured.audio.sink), not PipeWire's default of the moment: when the TV's HDMI
+audio vanishes for an instant (a video mode change, the menu closing for an app),
+PipeWire falls back for about half a second to another output (e.g. a remote's USB
+receiver with audio), and an app opened then used to get that one. If the chosen output is
+really gone (a USB DAC unplugged), WirePlumber's fallback is used, as before. Kodi plays to the same
 card directly through ALSA (needed for passthrough; PipeWire is stopped meanwhile).
 
 Volume: Act I leaves the volume to the TV / amplifier. "Keep System Volume at 100%"
@@ -42,7 +46,7 @@ HDMI capabilities are only valid while something drives the display, and PipeWir
 is stopped while Kodi runs, so `caps`/`apply` cache the result in
 $XDG_RUNTIME_DIR/act1/audio-caps.json for Kodi/Moonlight.
 """
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 SETTINGS = os.path.join(HOME, ".config/act1/settings.conf")
@@ -165,12 +169,50 @@ def profile_kind(name):
     return None
 
 
-def outputs():
-    """All outputs of all cards: one per (card, kind, HDMI port), with its layouts."""
+def chosen_output(cards):
+    """(card name, kind, port) of the output chosen in the menu, as WirePlumber remembers it
+    (default.configured.audio.sink, e.g. alsa_output.pci-0000_00_1f.3.hdmi-stereo), or None."""
+    m = re.search(r"value:'(\{.*\})'", run("pw-metadata", "-n", "default", "0",
+                                           "default.configured.audio.sink"))
+    try:
+        name = json.loads(m.group(1)).get("name", "") if m else ""
+    except ValueError:
+        return None
+    if not name.startswith("alsa_output."):
+        return None
+    rest = name[len("alsa_output."):]
+    for card in cards:
+        suffix = card["name"].split(".", 1)[-1]               # alsa_card.<suffix>
+        if rest.startswith(suffix + "."):
+            k = profile_kind("output:" + rest[len(suffix) + 1:])
+            if k:
+                return card["name"], k[0], k[1]
+    return None
+
+
+def outputs(wait=False):
+    """All outputs of all cards: one per (card, kind, HDMI port), with its layouts. The one
+    chosen in the menu is "selected" (see the top); with `wait`, before an app starts, an
+    output that is chosen but missing gets up to 2 s to come back."""
+    for _ in range(9 if wait else 1):
+        out, chosen = outputs_now()
+        if not chosen or any((o["card_name"], o["kind"], o["port"]) == chosen for o in out):
+            break
+        time.sleep(0.25)
+    if chosen and any((o["card_name"], o["kind"], o["port"]) == chosen for o in out):
+        for o in out:
+            o["selected"] = (o["card_name"], o["kind"], o["port"]) == chosen
+    return out
+
+
+def outputs_now():
+    """outputs() as PipeWire shows them right now, "selected" = its default of the moment, and
+    the chosen output's key."""
     sinks = pw_json("sinks")
     default = run("pactl", "get-default-sink").strip()
+    cards = pw_json("cards")
     out = []
-    for card in pw_json("cards"):
+    for card in cards:
         props = card.get("properties", {})
         try:
             alsa_card = int(props.get("alsa.card", ""))
@@ -211,7 +253,7 @@ def outputs():
                                 "spdif": f"ALSA:iec958:CARD={cid},DEV={port}",
                                 "pcm": f"ALSA:@:CARD={cid},DEV={port}"}[kind],
             })
-    return out
+    return out, chosen_output(cards)
 
 
 def effective(c):
@@ -221,9 +263,9 @@ def effective(c):
     return want if want in layouts else layouts[-1]
 
 
-def caps(cache=True):
+def caps(cache=True, wait=False):
     s = read_settings()
-    outs = outputs()
+    outs = outputs(wait)
     sel = next((o for o in outs if o["selected"]), None)
     out = {"setting": s.get("AUDIO_CHANNELS", "auto"),
            "outputs": [{k: o[k] for k in ("id", "name", "kind", "selected")} for o in outs],
@@ -336,8 +378,9 @@ def apply_moonlight(c):
 
 def kodi_settings(c):
     """Kodi's output device, channels for decoded audio, and passthrough: only for
-    formats the output accepts, and only if Settings → Multimedia Servers →
-    Passthrough is on."""
+    formats the output accepts, and only if Settings → Jellyfin and Plex →
+    Passthrough is on. The Kodi app gets them only with Settings → Kodi → Audio from
+    Device Settings on (bin/act1-session)."""
     passthrough = read_settings().get("MEDIA_PASSTHROUGH", "on") != "off"
     if not c or not c.get("output"):
         # nothing cached: the TV's HDMI port as found by act1-ctl, if any
@@ -414,8 +457,8 @@ def main(argv):
         write_setting(f"SPDIF_{argv[2].upper()}", argv[3])
         caps()
         print(f"S/PDIF {argv[2]}: {argv[3]}")
-    elif cmd == "apply":
-        c = caps()
+    elif cmd == "apply":                    # before an app starts (act1-ctl): wait for the chosen output
+        c = caps(wait=True)
         print(apply_pipewire(c) if c.get("output") else "no audio output found (cache kept)")
     elif cmd == "moonlight":
         print(apply_moonlight(cached_caps()))
